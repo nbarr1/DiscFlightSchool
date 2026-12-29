@@ -1,8 +1,6 @@
 package com.discflightschool.app.ui.components
 
-import android.Manifest
 import android.content.ActivityNotFoundException
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,8 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import com.discflightschool.app.LocalAppContainer
 import java.io.File
 import kotlinx.coroutines.launch
@@ -38,7 +34,7 @@ class VideoPickers internal constructor(
     /** Open the system photo picker, filtered to video. */
     fun pickFromLibrary() = onPick()
 
-    /** Open the camera to record a new clip. */
+    /** Open the system camera app to record a new clip. */
     fun recordVideo() = onRecord()
 }
 
@@ -56,7 +52,6 @@ fun rememberVideoPickers(
     onFailed: (String) -> Unit,
 ): VideoPickers {
     val container = LocalAppContainer.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentOnVideoReady by rememberUpdatedState(onVideoReady)
     val currentOnFailed by rememberUpdatedState(onFailed)
@@ -122,17 +117,7 @@ fun rememberVideoPickers(
         }
     }
 
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (!granted) {
-            currentOnFailed("Camera permission is needed to record a throw.")
-            return@rememberLauncherForActivityResult
-        }
-        launchCapture()
-    }
-
-    return remember(pickLauncher, captureLauncher, cameraPermissionLauncher, isImporting) {
+    return remember(pickLauncher, captureLauncher, isImporting) {
         VideoPickers(
             isImporting = isImporting,
             onPick = {
@@ -153,24 +138,7 @@ fun rememberVideoPickers(
             },
             onRecord = {
                 if (isImporting) return@VideoPickers
-                val granted = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.CAMERA,
-                ) == PackageManager.PERMISSION_GRANTED
-
-                if (granted) {
-                    launchCapture()
-                } else {
-                    try {
-                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                    } catch (e: ActivityNotFoundException) {
-                        Log.w(TAG, "Could not request camera permission", e)
-                        currentOnFailed("Could not request camera permission.")
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Could not request camera permission", e)
-                        currentOnFailed("Could not request camera permission.")
-                    }
-                }
+                launchCapture()
             },
         )
     }

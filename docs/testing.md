@@ -17,29 +17,34 @@ on every pull request (`.github/workflows/android-tests.yml`), and
 
 ## Android coverage
 
-Everything ported out of Dart that can be tested without a device lives in
-`:core`, which is why the suite concentrates there. Currently the repository
-contains **13 unit test files and 132 `@Test` methods** (`9` files / `115`
-tests in `:core` and `4` files / `17` tests in `:app`).
+Everything that can be tested without a device lives in `:core` or in pure-JVM
+helpers in `:app`. Currently the repository contains **29 unit test files and
+250 `@Test` methods** (`15` files / `172` tests in `:core` and `14` files / `78`
+tests in `:app`).
+
+#### `:core` (15 files, 172 tests)
 
 | File | Covers |
 |---|---|
+| `PostureMathTest.kt` (42 tests) | lead/trail knee labelling per throw type, physiological-limit clamping vs dropping, angle and keypoint smoothing, pro deviation scoring, phase averaging |
 | `AngleCalculatorTest.kt` (31 tests) | 2-D/3-D joint angles, X-factor sign and magnitude, Catmull-Rom control-point interpolation, anchor filling |
-| `PostureMathTest.kt` (32 tests) | lead/trail knee labelling per throw type, physiological-limit clamping vs dropping, angle and keypoint smoothing, pro deviation scoring |
-| `ScoringRepositoryTest.kt` (14 tests) | round persistence (including the undo/re-enter duplicate-save regression), corrupt-store resilience, statistics |
-| `FlutterPreferencesTest.kt` (10 tests) | migrating legacy `FlutterSharedPreferences` entries (onboarding, JSON and serialized lists, tagged doubles, plain strings, key filtering) |
-| `RouletteTest.kt` (9 tests) | disc/power/shape generation, incompatible-combination filtering, difficulty weighting |
-| `FormSessionDistanceTest.kt` (6 tests) | plant phase ordering, excluding plant from pro-baseline comparison, and optional self-reported throw distance persistence and validation |
-| `FrameSamplingTest.kt` (5 tests) | which timestamps a trimmed clip is sampled at: the trim start, the span, the frame cap, and the clip duration |
-| `DataContractsTest.kt` (4 tests) | the persisted formats — landmark keys, ISO timestamps, legacy fields — that an upgrading install still has to read |
-| `KnowledgeSearchTest.kt` (4 tests) | local keyword search: tokenizing, ranking, source citations, and the no-keyword and no-match messages |
+| `ScoringRepositoryTest.kt` (23 tests) | round persistence (including undo/re-enter duplicate-save regression), active hole draft persistence, round deletion and clear-all, corrupt-store resilience, statistics |
+| `ProBaselineDatabaseTest.kt` (13 tests) | baseline parsing, phase mapping, fallback resolution, quality warnings, SD helpers |
+| `FormHistoryRepositoryTest.kt` (10 tests) | session upserts, distance updates, 50-record cap, trend filtering, corrupt-store resilience |
+| `RouletteTest.kt` (10 tests) | disc/power/shape generation, incompatible-combination filtering, difficulty weighting |
+| `FormSuggestionsTest.kt` (9 tests) | coaching cue generation across BH/FH, xFactor normalization, KB article integrity, insufficient-measurements handling |
+| `FormSessionDistanceTest.kt` (6 tests) | plant phase ordering, excluding plant from pro-baseline comparison, optional self-reported throw distance persistence and validation |
+| `DateTimesTest.kt` (5 tests) | ISO-8601 parsing and formatting round trips |
+| `FrameSamplingTest.kt` (5 tests) | which timestamps a trimmed clip is sampled at: trim start, span, frame cap, clip duration |
+| `KnowledgeSearchTest.kt` (5 tests) | local keyword search: tokenizing, ranking, source citations, no-keyword and no-match messages |
+| `DataContractsTest.kt` (4 tests) | persisted JSON round trips and rejecting legacy `isMock` placeholder frames |
+| `ScoredRoundTest.kt` (4 tests) | scored round completion, raw/weighted scoring, active hole draft JSON round trips |
+| `KnowledgeBaseAssetTest.kt` (3 tests) | bundled `knowledge_base.json` schema, categories, and citation integrity |
+| `AppPreferencesTest.kt` (2 tests) | onboarding, handedness, and preferred throw type persistence |
 
-`:app`'s own unit tests (4 files, 17 `@Test` methods) cover the helpers that
-are Android-free but live in the Android module: `FormattingTest.kt` (8 tests —
-scorecard and history readouts), `FrameForFractionTest.kt` (4 tests) and
-`FrameIndexTest.kt` (4 tests — timestamp-to-frame maths), and
-`PrivacyPolicyTest.kt` (1 test — the in-app policy matches
-`docs/privacy-policy.md`).
+#### `:app` (14 files, 78 tests)
+
+`PostureAnalyzerTest.kt` (10), `SkeletonOverlayTest.kt` (10), `FormattingTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `PostureAnalysisControllerTest.kt` (7), `VideoLibraryTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `WorkbenchStateTest.kt` (5), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
 
 ### What these tests deliberately do not cover
 

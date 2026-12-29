@@ -19,9 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.discflightschool.app.ui.components.readableWidth
 import androidx.compose.ui.draw.clip
@@ -82,6 +86,7 @@ fun ScorecardScreen(
     }
 
     var detailScore by remember { mutableStateOf<HoleScore?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     if (round == null) {
         Scaffold(topBar = { AppTopBar(title = "Scorecard", onBack = onBack) }) { padding ->
@@ -102,12 +107,22 @@ fun ScorecardScreen(
         onFinish()
     }
 
+    val isCompletedLiveRound = round.isComplete && savedRoundId == null
+    BackHandler(enabled = isCompletedLiveRound) { finish() }
+
     Scaffold(
         topBar = {
-            AppTopBar(title = "Scorecard", onBack = onBack) {
-                if (round.isComplete && savedRoundId == null) {
+            AppTopBar(
+                title = "Scorecard",
+                onBack = if (isCompletedLiveRound) ::finish else onBack,
+            ) {
+                if (isCompletedLiveRound) {
                     IconButton(onClick = { finish() }) {
                         Icon(Icons.Default.Home, contentDescription = "Finish and go home")
+                    }
+                } else if (savedRoundId != null) {
+                    IconButton(onClick = { confirmDelete = true }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete round")
                     }
                 }
             }
@@ -167,6 +182,28 @@ fun ScorecardScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (confirmDelete && savedRoundId != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete round") },
+            text = { Text("Permanently delete this saved round and its scorecard?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        scoring.deleteRound(savedRoundId)
+                        onBack()
+                    },
+                ) {
+                    Text("Delete", color = AppColors.Bad)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
+        )
     }
 
     detailScore?.let { score ->

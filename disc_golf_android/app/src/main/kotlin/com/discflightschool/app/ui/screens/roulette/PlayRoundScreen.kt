@@ -173,6 +173,7 @@ fun PlayRoundScreen(
                 RouletteResult.generate(discs)
             }
             isSpinning = false
+            roundState.persistDraft()
         }
     }
 
@@ -186,6 +187,7 @@ fun PlayRoundScreen(
         challenge = null
         // Putting is per-throw, so the toggle resets for the next one.
         isPutting = false
+        roundState.persistDraft()
     }
 
     fun holedOut() {
@@ -224,6 +226,9 @@ fun PlayRoundScreen(
             scoring.setCurrentPlayer(next)
             currentThrows.addAll(playerThrows[next].orEmpty())
         }
+        if (scoring.currentRound.value?.isComplete != true) {
+            roundState.persistDraft()
+        }
     }
 
     fun advance() {
@@ -239,6 +244,7 @@ fun PlayRoundScreen(
         challenge = null
         isPutting = false
         activeRound.playerNames.firstOrNull()?.let { scoring.setCurrentPlayer(it) }
+        roundState.persistDraft()
     }
 
     fun undoLastScore() {
@@ -271,6 +277,7 @@ fun PlayRoundScreen(
         currentThrows.clear()
         challenge = null
         isPutting = false
+        roundState.persistDraft()
         scope.launch { snackbarHostState.showSnackbar("Score removed") }
     }
 
@@ -415,6 +422,7 @@ fun PlayRoundScreen(
                                         challenge = null
                                         isPutting = false
                                         playerMenuExpanded = false
+                                        roundState.persistDraft()
                                     },
                                 )
                             }
@@ -435,7 +443,12 @@ fun PlayRoundScreen(
                                     "Throws: ${currentThrows.size}",
                                     fontWeight = FontWeight.Bold,
                                 )
-                                TextButton(onClick = { currentThrows.removeLastOrNull() }) {
+                                TextButton(
+                                    onClick = {
+                                        currentThrows.removeLastOrNull()
+                                        roundState.persistDraft()
+                                    },
+                                ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.Undo,
                                         contentDescription = null,
@@ -462,7 +475,10 @@ fun PlayRoundScreen(
                                 value = isPutting,
                                 enabled = switchEnabled,
                                 role = Role.Switch,
-                                onValueChange = { isPutting = it },
+                                onValueChange = {
+                                    isPutting = it
+                                    roundState.persistDraft()
+                                },
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -741,7 +757,7 @@ private fun ChallengeCard(challenge: RouletteResult, throwNumber: Int) {
 /** Birdie through double bogey, in the colours a scorecard uses. */
 internal fun scoreColor(scoreToPar: Int) = when {
     scoreToPar <= -2 -> AppColors.Roulette
-    scoreToPar == -1 -> AppColors.FlightTracker
+    scoreToPar == -1 -> AppColors.Info
     scoreToPar == 0 -> AppColors.Good
     scoreToPar == 1 -> AppColors.Warning
     else -> AppColors.Bad

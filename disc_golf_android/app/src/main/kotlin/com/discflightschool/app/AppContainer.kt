@@ -6,7 +6,6 @@ import com.discflightschool.app.data.KnowledgeBaseRepository
 import com.discflightschool.app.data.ProBaselineRepository
 import com.discflightschool.app.data.SharedPreferencesStore
 import com.discflightschool.app.data.VideoLibrary
-import com.discflightschool.app.data.migrateFlutterPreferences
 import com.discflightschool.app.pose.PostureAnalyzer
 import com.discflightschool.app.ui.WorkbenchState
 import com.discflightschool.app.ui.screens.roulette.RoundPlayState
@@ -33,12 +32,7 @@ class AppContainer(context: Context) {
 
     private val preferencesStore = SharedPreferencesStore(
         appContext.getSharedPreferences("disc_flight_school", Context.MODE_PRIVATE),
-    ).also {
-        // Before anything reads it: an install upgrading from the Flutter
-        // client keeps its data directory, and this is what makes the data in
-        // it visible to the repositories below.
-        migrateFlutterPreferences(appContext, it)
-    }
+    )
 
     val appPreferences = AppPreferences(preferencesStore)
 
@@ -57,8 +51,8 @@ class AppContainer(context: Context) {
     val postureAnalyzer = PostureAnalyzer(frameExtractor)
 
     /** The clip being worked on, shared across the screens of one flow. */
-    val workbench = WorkbenchState()
-    val roundPlayState = RoundPlayState()
+    val workbench = WorkbenchState(preferencesStore)
+    val roundPlayState = RoundPlayState(scoringRepository)
 
     /** Releases the native resources held for the life of the process. */
     fun shutdown() {

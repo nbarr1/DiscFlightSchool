@@ -68,18 +68,22 @@ class PostureAnalysisControllerTest {
     private fun sampleAnalysis(
         id: String = "session-1",
         elbowAngle: Double = 90.0,
-        isMock: Boolean = false,
+        failureReason: String? = null,
     ): FormAnalysis {
-        val frames = (0 until 10).map { i ->
-            FormFrame(
-                timestampMs = i * FrameExtractor.POSE_INTERVAL_MS,
-                angles = mapOf(
-                    "rightElbowAngle" to elbowAngle,
-                    "rightShoulderAngle" to 100.0,
-                    "rightKneeAngle" to 160.0,
-                    "spineAngle" to 85.0,
-                ),
-            )
+        val frames = if (failureReason != null) {
+            emptyList()
+        } else {
+            (0 until 10).map { i ->
+                FormFrame(
+                    timestampMs = i * FrameExtractor.POSE_INTERVAL_MS,
+                    angles = mapOf(
+                        "rightElbowAngle" to elbowAngle,
+                        "rightShoulderAngle" to 100.0,
+                        "rightKneeAngle" to 160.0,
+                        "spineAngle" to 85.0,
+                    ),
+                )
+            }
         }
         return FormAnalysis(
             id = id,
@@ -87,26 +91,34 @@ class PostureAnalysisControllerTest {
             videoPath = "/tmp/clip.mp4",
             frames = frames,
             score = 0.0,
-            isMock = isMock,
+            failureReason = failureReason,
         )
     }
 
     @Test
-    fun `initial analysis without pro saves null score and mock analysis never saves to history`() = runTest {
+    fun `failed analysis never scores, coaches, verifies, or saves while real analysis without pro saves null score`() = runTest {
         val store = InMemoryKeyValueStore()
         val history = FormHistoryRepository(store)
         val workbench = WorkbenchState()
         val db = loadRealDatabase()
+        val pro = db.playerNames.first { db.hasThrowType(it, ThrowTypes.BACKHAND) }
         val controller = PostureAnalysisController(workbench, history) { db }
 
-        // Mock analysis must never write a session record
-        workbench.analysis = sampleAnalysis(id = "mock-1", isMock = true)
+        // Failed analysis must never score, suggest, start verification, or save to history
+        workbench.proPlayer = pro
+        workbench.phaseFrameIndices = mapOf("reach_back" to 1, "power_pocket" to 4, "release" to 7, "follow_through" to 9)
+        workbench.analysis = sampleAnalysis(id = "failed-1", failureReason = "No body pose detected")
         controller.refreshDerived(persistHistory = true)
+        controller.startVerificationIfNeeded()
+
+        assertNull(controller.state.value.deviationScore)
+        assertTrue(controller.state.value.suggestions.isEmpty())
+        assertEquals(-1, workbench.verificationIndex)
         assertTrue(history.sessions.value.isEmpty())
 
         // Real analysis without a selected pro saves with score = null (not 0.0)
-        workbench.analysis = sampleAnalysis(id = "real-1", isMock = false)
-        workbench.phaseFrameIndices = mapOf("reach_back" to 1, "power_pocket" to 4, "release" to 7, "follow_through" to 9)
+        workbench.proPlayer = null
+        workbench.analysis = sampleAnalysis(id = "real-1")
         controller.refreshDerived(persistHistory = true)
         controller.startVerificationIfNeeded()
 

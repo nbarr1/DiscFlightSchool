@@ -37,11 +37,12 @@ object PrivacyPolicy {
     val SECTIONS = listOf(
         Section(
             title = "Camera and photo library access",
-            body = "Disc Flight School asks for camera access so you can record your " +
-                "throws for Form Coach. Your device's camera app makes the recording, " +
-                "including its sound. The app uses the system photo picker so you can " +
-                "choose an existing video. Recorded video, extracted frames, and analysis " +
-                "results stay on your device.",
+            body = "Disc Flight School does not request the Android camera permission. " +
+                "When you record a throw for Form Coach, the app opens your device's " +
+                "system camera app, which handles its own camera and microphone " +
+                "permissions and saves the clip into the app's private storage. The app " +
+                "uses the system photo picker so you can choose an existing video. " +
+                "Recorded video, extracted frames, and analysis results stay on your device.",
         ),
         Section(
             title = "On-device analysis and SDK diagnostics",

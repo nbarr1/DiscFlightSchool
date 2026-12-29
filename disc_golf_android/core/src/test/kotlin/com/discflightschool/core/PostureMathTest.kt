@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -415,17 +416,17 @@ class PostureMathTest {
             videoPath = "/tmp/x.mp4",
             frames = emptyList(),
             score = 0.0,
-            isMock = true,
             failureReason = "Analysis failed: boom",
         )
 
         val restored = FormAnalysis.fromJson(analysis.toJson())
-        assertTrue(restored.isMock)
+        assertTrue(restored.isFailed)
+        assertTrue(restored.frames.isEmpty())
         assertEquals("Analysis failed: boom", restored.failureReason)
     }
 
     @Test
-    fun `legacy records without failureReason still decode`() {
+    fun `legacy isMock records without failureReason decode as failed with empty frames`() {
         val restored = FormAnalysis.fromJson(
             Json.parseToJsonElement(
                 """
@@ -440,8 +441,9 @@ class PostureMathTest {
                 """.trimIndent(),
             ).jsonObject,
         )
-        assertNull(restored.failureReason)
-        assertTrue(restored.isMock)
+        assertTrue(restored.isFailed)
+        assertTrue(restored.frames.isEmpty())
+        assertNotNull(restored.failureReason)
     }
 
     @Test
@@ -560,21 +562,6 @@ class PostureMathTest {
         assertEquals(analysis, copied)
         assertEquals(originalFrame.landmarkZ, copied.frames.single().landmarkZ)
         assertEquals(originalFrame.landmarkConf, copied.frames.single().landmarkConf)
-    }
-
-    @Test
-    fun `mockAngles stays strictly within physiological ROM limits across the full throw`() {
-        for (step in 0..20) {
-            val progress = step / 20.0
-            val angles = PostureMath.mockAngles(progress)
-            val spine = angles.getValue("spineAngle")
-            assertTrue("spineAngle ($spine) out of 40..90 at progress=$progress", spine in 40.0..90.0)
-            assertEquals(
-                "mockAngles at progress=$progress should survive physiological clamping unchanged",
-                angles,
-                PostureMath.clampToPhysiologicalLimits(angles),
-            )
-        }
     }
 
     @Test

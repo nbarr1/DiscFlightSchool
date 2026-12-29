@@ -201,6 +201,13 @@ class ScoringRepository(
         }
     }
 
+    fun clearSavedRounds() {
+        synchronized(writeLock) {
+            _savedRounds.updateAndGet { emptyList() }
+            store.remove(KEY)
+        }
+    }
+
     fun roundsForPlayer(playerName: String): List<ScoredRound> =
         _savedRounds.value.filter { playerName in it.playerNames }
 

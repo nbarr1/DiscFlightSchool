@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -189,7 +191,7 @@ fun StartRoundScreen(onBack: () -> Unit, onRoundStarted: () -> Unit) {
                             }
                         }
                         Spacer(Modifier.height(16.dp))
-                        val rows = pars.indices.chunked(6)
+                        val rows = pars.indices.chunked(4)
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             rows.forEach { rowIndices ->
                                 Row(
@@ -204,7 +206,7 @@ fun StartRoundScreen(onBack: () -> Unit, onRoundStarted: () -> Unit) {
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
-                                    repeat(6 - rowIndices.size) {
+                                    repeat(4 - rowIndices.size) {
                                         Spacer(Modifier.weight(1f))
                                     }
                                 }
@@ -325,7 +327,11 @@ private fun ParTile(
         onClick = onClick,
         color = AppColors.Roulette.copy(alpha = 0.16f),
         shape = MaterialTheme.shapes.small,
-        modifier = modifier.heightIn(min = 48.dp),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Hole $hole, Par $par"
+            },
     ) {
         Column(
             modifier = Modifier

@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> This record was drafted from the repository, not from an interview. Every fact marked _(inferred)_ is a hypothesis that the product owner should confirm or correct. Re-run `/impeccable init` to replace inferences with confirmed answers.
+> Confirmed with the product owner on December 29, 2026. This record is the canonical source of product intent for Disc Flight School.
 
 ## Platform
 
@@ -10,45 +10,57 @@ android
 
 ## Users
 
-- Disc golfers who want to improve their throws by reviewing video of their own form. _(inferred)_
-- Groups who play casual rounds and use Disc Roulette for random shot challenges and scoring. _(inferred)_
+- **Primary:** Self-taught beginner-to-intermediate disc golfers filming solo field work outdoors who want simple, actionable fixes to throw farther and cleaner.
+- **Secondary:** Solo players and casual groups using Disc Roulette for scored shot challenges on the course.
 
 ## Product Purpose
 
-Disc Flight School turns a phone video of a throw into something a player can learn from. It analyzes throwing posture against pro reference data and backs its suggestions with a research-based knowledge base. Success means a player understands what to change in their throw. _(inferred from the README and the home screen copy)_
+Disc Flight School is a unified **flight-and-form analytics platform** for disc golf. Form Coach is step one, and on-device Flight Tracking plus a Personal Bag are core pillars being unified with it. Success means a solo player can set their phone on a tripod, film one throw, and immediately see both how their body moved and how the disc flew — backed by honest measurements, plain-language fixes, and actionable research-backed drills.
 
 ## Positioning
 
-The app analyzes on the device: pose analysis uses ML Kit, with no server call. Form feedback compares the player's joint angles at each throw phase with a pro baseline database, and knowledge base answers cite the studies behind them. _(inferred)_
+- **Strictly offline, on-device, zero-account, and free** (no ads, no paywalls, no backend server) — including when Flight Tracking returns.
+- **Strict coaching honesty:** Never display synthetic or placeholder angles when pose detection fails; surface clear filming fixes and transparent 2D/camera-angle caveats instead.
+- **Lean Play Store install footprint:** Optimize or quantize any on-device Flight Tracking model (keeping total download well below 150 MB) rather than shipping bloated weights.
 
 ## Operating Context
 
-- People record throws outdoors on a course or in a field, often in bright light, and review them on the spot or later. _(inferred)_
-- Pose skeletons are drawn as bright strokes over video, which is why the app's chrome is dark at every system setting (stated in `ui/theme/Theme.kt`).
+- Players record throws outdoors on a course or in a field, often in bright sunlight, and review them on the spot or later.
+- **Standard capture setup:** One solo tripod video filmed from a **3/4 rear-oblique angle** (behind the tee and 25–35° to the thrower's open/chest side), capturing both the thrower's body and the disc's launch/flight downrange.
+- Recording delegates to the **system camera app** via `FileProvider` URI grants (no `CAMERA` or `RECORD_AUDIO` permissions); picking uses the system photo picker.
+- Pose skeletons and flight tracers are drawn as bright strokes over video, so the app runs in a single permanent dark theme optimized for outdoor contrast.
 
 ## Capabilities and Constraints
 
-- Three features: Form Coach, Disc Roulette, and Knowledge Base. Flight tracking was removed to be rebuilt; see `docs/flight-tracking-rebuild-reference.md`.
-- Native Android app in Kotlin and Jetpack Compose with Material 3. `minSdk` is 24.
-- The app uses a single dark theme on purpose. Light mode and Dynamic Color are out of scope unless this decision changes.
-- The in-app privacy policy (`PrivacyPolicy.kt`) must match `docs/privacy-policy.md`, and a test enforces this.
-- Date and time formats are pinned by `FormattingTest`.
-- The release target is Google Play.
+- **Launch gate:** Target is a real public Google Play release, **held until Flight Tracking and Personal Bag are built and unified with Form Coach** so the platform launches complete.
+- **Form Coach (Backhand & Forehand, RH & LH; putting biomechanics deferred post-launch):**
+  - Full automation is the goal (auto-detect throw window and phases, minimal/no manual scrubbing or joint editing). Manual trimming, phase nudging, and pose correction belong behind optional power-user overrides once automation lands.
+  - Default to a single composite **target form range** for beginners (no forced pro selection), with individual pro comparisons optional.
+- **Flight Tracking (Launch requirement):** On-device visual flight tracer overlay plus core actionable takeaways (**apparent launch angle, observed hyzer/anhyzer flight shape, hang time, and flight curve classification**), with throw distance optional/self-reported unless reliably estimable from a single camera. See `docs/flight-tracking-rebuild-reference.md`.
+- **Personal Bag / Disc Library (Launch requirement):** Pre-bundled offline catalog of popular real-world disc molds (Innova, Discraft, MVP, etc.) so players tap to add discs without typing flight numbers, attaching mold/stability context to unified throw records.
+- **Knowledge Base:** Offline curated research articles, tightened so Form Coach and Flight Tracking cues link directly to actionable drills and explanations.
+- **Disc Roulette:** Distinct on-course/practice companion — feature-complete for launch (kept polished and bug-free rather than expanding scope).
+- **Technical constraints:**
+  - Native Android app in Kotlin and Jetpack Compose with Material 3 (`minSdk = 24`).
+  - Single permanent dark theme (light mode and Dynamic Color are out of scope).
+  - Legacy Flutter `SharedPreferences` upgrade migration is not needed (no public Flutter Play Store installs to preserve).
+  - The in-app privacy policy (`PrivacyPolicy.kt`) must match `docs/privacy-policy.md`, enforced by `PrivacyPolicyTest`.
+  - Date and time formats are pinned by `FormattingTest`.
 
 ## Brand Commitments
 
 - The product name is "Disc Flight School."
 - The app's mark is the basket drawable (`ic_disc_golf_basket`).
-- Copy uses sentence case and plain language (from the earlier design pass in `docs/design-audit.md`).
+- Copy uses sentence case and plain language.
 
 ## Evidence on Hand
 
-- `disc_golf_android/app/src/main/assets/data/pro_baseline_db.json` holds the pro reference angles.
-- `disc_golf_android/app/src/main/assets/data/knowledge_base.json` holds the knowledge base articles and study citations.
+- `disc_golf_android/app/src/main/assets/data/pro_baseline_db.json` holds pro reference angles (note: predominantly 2D side-view reference frames across 5 right-handed pros; requires camera-plane reconciliation for 3/4 rear-oblique solo video).
+- `disc_golf_android/app/src/main/assets/data/knowledge_base.json` holds the knowledge base articles and citations for 11 studies (`docs/studies/README.md`).
 - No testimonials, user research, or usage data exist in the repository. Future work must not invent them.
 
 ## Accessibility & Inclusion
 
-- Text meets WCAG 2.2 AA contrast, and input boundaries meet 3:1, because people use the app outdoors (`docs/impeccable-audit.md`).
-- Text uses the Material type scale in `sp`, so the system font size applies.
+- Text meets WCAG 2.2 AA contrast, surfaces separate clearly from the background canvas outdoors, and interactive targets meet 48dp / 3:1 boundaries.
+- Text uses the Material type scale in `sp`, honoring system font size.
 - Hand-driven animations honor the system Remove animations setting.

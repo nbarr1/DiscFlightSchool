@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.SportsGolf
 import androidx.compose.material3.AlertDialog
@@ -68,14 +69,20 @@ fun RouletteHistoryScreen(
     val savedRounds by container.scoringRepository.savedRounds.collectAsStateWithLifecycle()
     val stats = remember(savedRounds) { container.scoringRepository.statistics() }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var confirmClear by remember { mutableStateOf(false) }
+    var confirmClearSpins by remember { mutableStateOf(false) }
+    var confirmClearRounds by remember { mutableStateOf(false) }
+    var roundPendingDelete by remember { mutableStateOf<ScoredRound?>(null) }
 
     Scaffold(
         topBar = {
             AppTopBar(title = "Roulette history", onBack = onBack) {
                 if (selectedTab == 0 && history.isNotEmpty()) {
-                    IconButton(onClick = { confirmClear = true }) {
+                    IconButton(onClick = { confirmClearSpins = true }) {
                         Icon(Icons.Default.DeleteSweep, contentDescription = "Clear spin history")
+                    }
+                } else if (selectedTab == 1 && savedRounds.isNotEmpty()) {
+                    IconButton(onClick = { confirmClearRounds = true }) {
+                        Icon(Icons.Default.DeleteSweep, contentDescription = "Clear round history")
                     }
                 }
             }
@@ -137,7 +144,11 @@ fun RouletteHistoryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(savedRounds.reversed(), key = { it.id }) { round ->
-                            SavedRoundCard(round = round, onClick = { onOpenRound(round.id) })
+                            SavedRoundCard(
+                                round = round,
+                                onClick = { onOpenRound(round.id) },
+                                onDelete = { roundPendingDelete = round },
+                            )
                         }
                     }
                 }
@@ -145,23 +156,70 @@ fun RouletteHistoryScreen(
         }
     }
 
-    if (confirmClear) {
+    if (confirmClearSpins) {
         AlertDialog(
-            onDismissRequest = { confirmClear = false },
+            onDismissRequest = { confirmClearSpins = false },
             title = { Text("Clear spin history") },
             text = { Text("This permanently deletes every saved spin.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         container.rouletteHistoryRepository.clearHistory()
-                        confirmClear = false
+                        confirmClearSpins = false
                     },
                 ) {
                     Text("Clear", color = AppColors.Bad)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmClearSpins = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (confirmClearRounds) {
+        AlertDialog(
+            onDismissRequest = { confirmClearRounds = false },
+            title = { Text("Clear round history") },
+            text = { Text("This permanently deletes every completed round and its scorecard.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        container.scoringRepository.clearSavedRounds()
+                        confirmClearRounds = false
+                    },
+                ) {
+                    Text("Clear", color = AppColors.Bad)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearRounds = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    roundPendingDelete?.let { round ->
+        AlertDialog(
+            onDismissRequest = { roundPendingDelete = null },
+            title = { Text("Delete round") },
+            text = {
+                Text(
+                    "Permanently delete the ${round.coursePars.size}-hole round for " +
+                        "${round.playerNames.joinToString(", ")}?",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        container.scoringRepository.deleteRound(round.id)
+                        roundPendingDelete = null
+                    },
+                ) {
+                    Text("Delete", color = AppColors.Bad)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { roundPendingDelete = null }) { Text("Cancel") }
             },
         )
     }
@@ -227,7 +285,11 @@ private fun StatChip(
 }
 
 @Composable
-private fun SavedRoundCard(round: ScoredRound, onClick: () -> Unit) {
+private fun SavedRoundCard(
+    round: ScoredRound,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -237,7 +299,7 @@ private fun SavedRoundCard(round: ScoredRound, onClick: () -> Unit) {
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(start = 14.dp, top = 8.dp, end = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -249,17 +311,19 @@ private fun SavedRoundCard(round: ScoredRound, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${round.coursePars.size} holes · Par ${round.totalPar}",
+                    "${round.coursePars.size} holes · Par ${round.totalPar} · " +
+                        Formatting.relativeDate(round.completedAt ?: round.startedAt),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                Formatting.relativeDate(round.completedAt ?: round.startedAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete round for ${round.playerNames.joinToString(", ")}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

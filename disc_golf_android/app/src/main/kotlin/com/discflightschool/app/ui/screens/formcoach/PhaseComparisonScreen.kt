@@ -83,11 +83,12 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = { AppTopBar(title = "vs ${proName ?: "pro"}", onBack = onBack) },
     ) { padding ->
-        if (analysis == null) {
+        if (analysis == null || analysis.isFailed || analysis.frames.isEmpty()) {
             EmptyState(
                 icon = Icons.AutoMirrored.Filled.CompareArrows,
-                title = "No analysis available",
-                message = "Analyze a form video before comparing phases.",
+                title = if (analysis?.isFailed == true) "Analysis unavailable" else "No analysis available",
+                message = analysis?.failureReason
+                    ?: "Analyze a valid form video before comparing phases.",
                 modifier = Modifier.padding(padding),
             ) {
                 Button(onClick = onBack) { Text("Go back") }

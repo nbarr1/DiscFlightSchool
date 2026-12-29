@@ -338,7 +338,7 @@ class FormSuggestionsTest {
     }
 
     @Test
-    fun `generate ignores NaN angles without emitting NaN text`() {
+    fun `generate returns insufficient-measurements guidance instead of praise when no finite angles exist`() {
         val allNaN = FormSuggestions.generate(
             frames = listOf(
                 frame(
@@ -353,8 +353,16 @@ class FormSuggestionsTest {
             throwType = ThrowTypes.BACKHAND,
             phaseFrameIndices = mapOf("power_pocket" to 0),
         )
-        assertEquals(FormSuggestions.positiveSuggestions(), allNaN)
+        assertEquals(FormSuggestions.insufficientMeasurementsSuggestions(), allNaN)
         assertTrue(allNaN.none { it.text.contains("NaN") })
+
+        val emptyAngles = FormSuggestions.generate(
+            frames = listOf(frame(emptyMap())),
+            baseline = baseline,
+            throwType = ThrowTypes.BACKHAND,
+            phaseFrameIndices = mapOf("power_pocket" to 0),
+        )
+        assertEquals(FormSuggestions.insufficientMeasurementsSuggestions(), emptyAngles)
 
         val mixed = FormSuggestions.generate(
             frames = listOf(

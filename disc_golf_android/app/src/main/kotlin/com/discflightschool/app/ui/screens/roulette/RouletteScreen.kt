@@ -138,9 +138,11 @@ fun RouletteScreen(
         }
     }
 
+    var confirmNewRound by remember { mutableStateOf(false) }
+
     Scaffold(
         topBar = {
-            AppTopBar(title = "Disc Golf Roulette", onBack = onBack) {
+            AppTopBar(title = "Disc Roulette", onBack = onBack) {
                 IconButton(onClick = onOpenHistory) {
                     Icon(Icons.Default.History, contentDescription = "Spin and round history")
                 }
@@ -226,7 +228,16 @@ fun RouletteScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onOpenScoredRound, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = {
+                    if (activeRound?.isComplete == false) {
+                        confirmNewRound = true
+                    } else {
+                        onOpenScoredRound()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Icon(Icons.Default.Scoreboard, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Play a scored round")
@@ -242,6 +253,34 @@ fun RouletteScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (confirmNewRound) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmNewRound = false },
+            title = { Text("Start a new round?") },
+            text = {
+                Text(
+                    "You have a scored round in progress. Starting a new round will " +
+                        "replace it. Completed rounds stay in your history.",
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        confirmNewRound = false
+                        onOpenScoredRound()
+                    },
+                ) {
+                    Text("Start new round")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmNewRound = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 
