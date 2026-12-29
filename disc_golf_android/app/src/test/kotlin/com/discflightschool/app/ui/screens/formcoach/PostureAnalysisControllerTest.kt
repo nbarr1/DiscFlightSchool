@@ -210,6 +210,7 @@ class PostureAnalysisControllerTest {
     fun `approveCurrentPhase advances workbench verificationIndex and resets on completion`() {
         val history = FormHistoryRepository(InMemoryKeyValueStore())
         val workbench = WorkbenchState()
+        workbench.analysis = sampleAnalysis(id = "verify-1")
         workbench.phaseFrameIndices = mapOf("reach_back" to 1, "release" to 5)
         val controller = PostureAnalysisController(workbench, history) { null }
 
