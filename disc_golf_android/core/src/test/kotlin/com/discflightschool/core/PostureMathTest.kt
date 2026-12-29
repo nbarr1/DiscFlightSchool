@@ -1,5 +1,6 @@
 package com.discflightschool.core
 
+import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.FormFrame
 import com.discflightschool.core.model.ThrowTypes
@@ -17,7 +18,7 @@ import org.junit.Test
 class PostureMathTest {
 
     private fun frame(angles: Map<String, Double>, ms: Long = 0) =
-        FormFrame(timestampMs = ms, angles = angles.toMutableMap())
+        FormFrame(timestampMs = ms, angles = angles)
 
     // ── kneeSideLabel ────────────────────────────────────────────────────
 
@@ -155,6 +156,19 @@ class PostureMathTest {
         assertEquals(90.0, mirrored.getValue("leftElbowAngle"), 0.0)
         assertEquals(150.0, mirrored.getValue("rightKneeAngle"), 0.0)
         assertEquals(85.0, mirrored.getValue("spineAngle"), 0.0)
+    }
+
+    @Test
+    fun `mirroring negates signed xFactor without producing negative zero`() {
+        val pos = PostureMath.mirrorAngles(mapOf("xFactor" to 45.0))
+        assertEquals(-45.0, pos.getValue("xFactor"), 0.0)
+
+        val neg = PostureMath.mirrorAngles(mapOf("xFactor" to -30.0))
+        assertEquals(30.0, neg.getValue("xFactor"), 0.0)
+
+        val zero = PostureMath.mirrorAngles(mapOf("xFactor" to 0.0))
+        assertEquals(0.0, zero.getValue("xFactor"), 0.0)
+        assertEquals(Double.POSITIVE_INFINITY, 1.0 / zero.getValue("xFactor"), 0.0)
     }
 
     // ── computeProDeviationScore ─────────────────────────────────────────
@@ -338,18 +352,43 @@ class PostureMathTest {
             frame(mapOf("rightElbowAngle" to 104.0)),
             frame(mapOf("rightElbowAngle" to 108.0)),
         )
-        PostureMath.smoothFrameAngles(frames)
+        val smoothed = PostureMath.smoothFrameAngles(frames)
 
-        assertTrue(frames[1].angles.containsKey("rightElbowAngle"))
-        assertTrue(frames[1].angles.getValue("rightElbowAngle") in 100.0..108.0)
+        assertTrue(smoothed[1].angles.containsKey("rightElbowAngle"))
+        assertTrue(smoothed[1].angles.getValue("rightElbowAngle") in 100.0..108.0)
+        // Input frames must remain untouched (immutability proof).
+        assertTrue(frames[1].angles.isEmpty())
     }
 
     @Test
     fun `smoothing leaves a never-measured angle absent everywhere`() {
         val frames = listOf(frame(emptyMap()), frame(emptyMap()), frame(emptyMap()))
-        PostureMath.smoothFrameAngles(frames)
+        val smoothed = PostureMath.smoothFrameAngles(frames)
 
-        assertTrue(frames.all { it.angles.isEmpty() })
+        assertTrue(smoothed.all { it.angles.isEmpty() })
+    }
+
+    @Test
+    fun `smoothKeyPoints smooths jitter without mutating inputs or inventing missing keys`() {
+        val key = "PoseLandmarkType.rightWrist"
+        val frames = listOf(
+            FormFrame(timestampMs = 0, keyPoints = mapOf(key to Vec2(10.0, 20.0))),
+            FormFrame(timestampMs = 100, keyPoints = mapOf(key to Vec2(100.0, 200.0))),
+            FormFrame(timestampMs = 200, keyPoints = emptyMap()),
+            FormFrame(timestampMs = 300, keyPoints = mapOf(key to Vec2(12.0, 22.0))),
+            FormFrame(timestampMs = 400, keyPoints = mapOf(key to Vec2(14.0, 24.0))),
+        )
+
+        val smoothed = PostureMath.smoothKeyPoints(frames)
+
+        // Frame 1 outlier is pulled toward its neighbours.
+        val smoothedF1 = smoothed[1].keyPoints.getValue(key)
+        assertTrue("Expected smoothed x < 100.0, got ${smoothedF1.x}", smoothedF1.x < 100.0)
+        assertTrue("Expected smoothed y < 200.0, got ${smoothedF1.y}", smoothedF1.y < 200.0)
+        // Frame 2 lacked the landmark and must not invent it.
+        assertFalse(smoothed[2].keyPoints.containsKey(key))
+        // Original frame 1 stays unmodified.
+        assertEquals(Vec2(100.0, 200.0), frames[1].keyPoints.getValue(key))
     }
 
     // ── phase averaging ──────────────────────────────────────────────────
@@ -409,9 +448,9 @@ class PostureMathTest {
     fun `a form frame round-trips its landmarks and depth`() {
         val original = FormFrame(
             timestampMs = 250,
-            angles = mutableMapOf("rightElbowAngle" to 92.5),
-            keyPoints = mutableMapOf(
-                "PoseLandmarkType.rightElbow" to com.discflightschool.core.geometry.Vec2(0.4, 0.6),
+            angles = mapOf("rightElbowAngle" to 92.5),
+            keyPoints = mapOf(
+                "PoseLandmarkType.rightElbow" to Vec2(0.4, 0.6),
             ),
             landmarkZ = mapOf("PoseLandmarkType.rightElbow" to -0.2),
             landmarkConf = mapOf("PoseLandmarkType.rightElbow" to 0.95),
@@ -427,5 +466,245 @@ class PostureMathTest {
         assertEquals(original.landmarkZ, restored.landmarkZ)
         assertEquals(original.landmarkConf, restored.landmarkConf)
         assertEquals(original.imageWidth, restored.imageWidth)
+        assertEquals(original.imageHeight, restored.imageHeight)
+    }
+
+    @Test
+    fun `computeProDeviationScore scores negative xFactor symmetrically against unsigned pro baseline`() {
+        val pro = mapOf(
+            "reach_back" to mapOf("xFactor" to 60.0),
+        )
+        val score = PostureMath.computeProDeviationScore(
+            listOf(frame(mapOf("xFactor" to -60.0))),
+            pro,
+            ThrowTypes.BACKHAND,
+            phaseFrameIndices = mapOf("reach_back" to 0),
+        )
+        assertEquals(100.0, score, 1e-9)
+    }
+
+    @Test
+    fun `comparePhaseAngles normalizes signed xFactor and omits unmeasured keys`() {
+        val comparisons = PostureMath.comparePhaseAngles(
+            userAngles = mapOf("xFactor" to -55.0, "rightElbowAngle" to 85.0),
+            proAngles = mapOf(
+                "xFactor" to 60.0,
+                "rightElbowAngle" to 75.0,
+                "spineAngle" to 82.0,
+            ),
+        )
+
+        assertEquals(2, comparisons.size)
+        val xFactor = comparisons.first { it.angleKey == "xFactor" }
+        assertEquals(55.0, xFactor.userAngle, 1e-9)
+        assertEquals(60.0, xFactor.proAngle, 1e-9)
+        assertEquals(5.0, xFactor.difference, 1e-9)
+
+        val elbow = comparisons.first { it.angleKey == "rightElbowAngle" }
+        assertEquals(10.0, elbow.difference, 1e-9)
+    }
+
+    @Test
+    fun `FormFrame fromJson tolerates explicit JsonNull on optional fields`() {
+        val restored = FormFrame.fromJson(
+            Json.parseToJsonElement(
+                """
+                {
+                  "timestamp": 100,
+                  "angles": null,
+                  "keyPoints": null,
+                  "landmarkZ": null,
+                  "landmarkConf": null,
+                  "imageWidth": null,
+                  "imageHeight": null
+                }
+                """.trimIndent(),
+            ).jsonObject,
+        )
+
+        assertEquals(100L, restored.timestampMs)
+        assertTrue(restored.angles.isEmpty())
+        assertTrue(restored.keyPoints.isEmpty())
+        assertTrue(restored.landmarkZ.isEmpty())
+        assertTrue(restored.landmarkConf.isEmpty())
+        assertNull(restored.imageWidth)
+        assertNull(restored.imageHeight)
+    }
+
+    @Test
+    fun `FormFrame copy-on-write helpers and FormAnalysis deepCopy isolate snapshots`() {
+        val kpKey = "PoseLandmarkType.rightWrist"
+        val originalFrame = FormFrame(
+            timestampMs = 0,
+            angles = mapOf("rightElbowAngle" to 90.0),
+            keyPoints = mapOf(kpKey to Vec2(1.0, 2.0)),
+            landmarkZ = mapOf(kpKey to -0.1),
+            landmarkConf = mapOf(kpKey to 0.9),
+        )
+        val moved = originalFrame.withKeyPoint(kpKey, Vec2(5.0, 6.0))
+        val reAngled = moved.withAngles(mapOf("rightElbowAngle" to 120.0))
+
+        assertEquals(Vec2(1.0, 2.0), originalFrame.keyPoints.getValue(kpKey))
+        assertEquals(90.0, originalFrame.angles.getValue("rightElbowAngle"), 0.0)
+        assertEquals(Vec2(5.0, 6.0), reAngled.keyPoints.getValue(kpKey))
+        assertEquals(120.0, reAngled.angles.getValue("rightElbowAngle"), 0.0)
+
+        val analysis = FormAnalysis(
+            id = "a1",
+            date = Instant.EPOCH,
+            videoPath = "/tmp/clip.mp4",
+            frames = listOf(originalFrame),
+            score = 0.0,
+        )
+        val copied = analysis.deepCopy()
+        assertEquals(analysis, copied)
+        assertEquals(originalFrame.landmarkZ, copied.frames.single().landmarkZ)
+        assertEquals(originalFrame.landmarkConf, copied.frames.single().landmarkConf)
+    }
+
+    @Test
+    fun `mockAngles stays strictly within physiological ROM limits across the full throw`() {
+        for (step in 0..20) {
+            val progress = step / 20.0
+            val angles = PostureMath.mockAngles(progress)
+            val spine = angles.getValue("spineAngle")
+            assertTrue("spineAngle ($spine) out of 40..90 at progress=$progress", spine in 40.0..90.0)
+            assertEquals(
+                "mockAngles at progress=$progress should survive physiological clamping unchanged",
+                angles,
+                PostureMath.clampToPhysiologicalLimits(angles),
+            )
+        }
+    }
+
+    @Test
+    fun `extractUserPhaseAngles clamps window boundaries and falls back evenly when indices are null`() {
+        val frames = (0 until 10).map { frame(mapOf("rightElbowAngle" to it * 10.0)) }
+
+        val clamped = PostureMath.extractUserPhaseAngles(
+            frames,
+            ThrowTypes.BACKHAND,
+            mapOf("reach_back" to 0, "follow_through" to 9),
+        )
+        // Frame 0 window is 0..2 -> mean(0, 10, 20) = 10.0.
+        assertEquals(10.0, clamped.getValue("reach_back").getValue("rightElbowAngle"), 1e-9)
+        // Frame 9 window is 7..9 -> mean(70, 80, 90) = 80.0.
+        assertEquals(80.0, clamped.getValue("follow_through").getValue("rightElbowAngle"), 1e-9)
+
+        val fallback = PostureMath.extractUserPhaseAngles(frames, ThrowTypes.BACKHAND, null)
+        assertEquals(
+            setOf("reach_back", "power_pocket", "release", "follow_through"),
+            fallback.keys,
+        )
+        assertEquals(10.0, fallback.getValue("reach_back").getValue("rightElbowAngle"), 1e-9)
+        assertEquals(80.0, fallback.getValue("follow_through").getValue("rightElbowAngle"), 1e-9)
+    }
+
+    @Test
+    fun `clampToPhysiologicalLimits drops non-finite values including unmapped xFactor`() {
+        val result = PostureMath.clampToPhysiologicalLimits(
+            mapOf(
+                "rightElbowAngle" to Double.NaN,
+                "xFactor" to Double.NaN,
+                "leftKneeAngle" to Double.POSITIVE_INFINITY,
+                "customAngle" to Double.NEGATIVE_INFINITY,
+                "spineAngle" to 80.0,
+            ),
+        )
+        assertEquals(mapOf("spineAngle" to 80.0), result)
+    }
+
+    @Test
+    fun `computeProDeviationScore, averageAngles, and comparePhaseAngles ignore non-finite values`() {
+        val pro = mapOf(
+            "power_pocket" to mapOf(
+                "rightElbowAngle" to 71.6,
+                "xFactor" to 55.0,
+                "spineAngle" to Double.NaN,
+            ),
+        )
+        val frames = listOf(
+            frame(
+                mapOf(
+                    "rightElbowAngle" to 71.6,
+                    "xFactor" to Double.NaN,
+                    "spineAngle" to 80.0,
+                ),
+            ),
+            frame(
+                mapOf(
+                    "rightElbowAngle" to Double.NaN,
+                    "xFactor" to 55.0,
+                ),
+            ),
+        )
+
+        val score = PostureMath.computeProDeviationScore(
+            frames = frames,
+            phaseAngles = pro,
+            throwType = ThrowTypes.BACKHAND,
+            phaseFrameIndices = mapOf("power_pocket" to 0),
+        )
+        assertFalse("Score must not be poisoned to NaN", score.isNaN())
+        assertEquals(100.0, score, 1e-9)
+
+        val avg = PostureMath.averageAngles(frames)
+        assertEquals(71.6, avg.getValue("rightElbowAngle"), 1e-9)
+        assertEquals(55.0, avg.getValue("xFactor"), 1e-9)
+        assertEquals(80.0, avg.getValue("spineAngle"), 1e-9)
+
+        val comparisons = PostureMath.comparePhaseAngles(
+            userAngles = mapOf(
+                "rightElbowAngle" to 71.6,
+                "xFactor" to Double.NaN,
+                "spineAngle" to 80.0,
+            ),
+            proAngles = pro.getValue("power_pocket"),
+        )
+        assertEquals(1, comparisons.size)
+        assertEquals("rightElbowAngle", comparisons.single().angleKey)
+    }
+
+    @Test
+    fun `FormFrame fromJson skips nested JsonNull and malformed entries while preserving valid siblings`() {
+        val restored = FormFrame.fromJson(
+            Json.parseToJsonElement(
+                """
+                {
+                  "timestamp": 250,
+                  "angles": {
+                    "rightElbowAngle": 92.5,
+                    "leftElbowAngle": null,
+                    "xFactor": "NaN"
+                  },
+                  "keyPoints": {
+                    "PoseLandmarkType.rightElbow": { "dx": 0.4, "dy": 0.6 },
+                    "PoseLandmarkType.leftElbow": null,
+                    "PoseLandmarkType.badPoint": { "dx": null, "dy": 0.2 },
+                    "PoseLandmarkType.nanPoint": { "dx": "NaN", "dy": 0.2 }
+                  },
+                  "landmarkZ": {
+                    "PoseLandmarkType.rightElbow": -0.2,
+                    "PoseLandmarkType.leftElbow": null
+                  },
+                  "landmarkConf": {
+                    "PoseLandmarkType.rightElbow": 0.95,
+                    "PoseLandmarkType.leftElbow": null,
+                    "PoseLandmarkType.badConf": "Infinity"
+                  },
+                  "imageWidth": "NaN",
+                  "imageHeight": 480.0
+                }
+                """.trimIndent(),
+            ).jsonObject,
+        )
+
+        assertEquals(250L, restored.timestampMs)
+        assertEquals(mapOf("rightElbowAngle" to 92.5), restored.angles)
+        assertEquals(mapOf("PoseLandmarkType.rightElbow" to Vec2(0.4, 0.6)), restored.keyPoints)
+        assertEquals(mapOf("PoseLandmarkType.rightElbow" to -0.2), restored.landmarkZ)
+        assertEquals(mapOf("PoseLandmarkType.rightElbow" to 0.95), restored.landmarkConf)
+        assertNull(restored.imageWidth)
+        assertEquals(480.0, restored.imageHeight!!, 0.0)
     }
 }

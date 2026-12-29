@@ -1,13 +1,14 @@
 package com.discflightschool.core.data
 
+import com.discflightschool.core.model.ActiveHoleDraft
 import com.discflightschool.core.model.HoleScore
 import com.discflightschool.core.model.ScoredRound
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /** Aggregate statistics across every completed round. */
@@ -31,7 +32,12 @@ data class ScoringStatistics(
  * last hole, and re-entering it re-triggers the save; appending would persist
  * the same round twice and double-count it in [statistics].
  */
-class ScoringRepository(private val store: KeyValueStore) {
+class ScoringRepository(
+    private val store: KeyValueStore,
+    autoLoad: Boolean = true,
+) {
+
+    private val writeLock = Any()
 
     private val _currentRound = MutableStateFlow<ScoredRound?>(null)
     val currentRound: StateFlow<ScoredRound?> = _currentRound.asStateFlow()
@@ -43,7 +49,25 @@ class ScoringRepository(private val store: KeyValueStore) {
     val currentPlayer: StateFlow<String?> = _currentPlayer.asStateFlow()
 
     init {
-        _savedRounds.value = load()
+        if (autoLoad) reload()
+    }
+
+    /** Reload saved rounds and any incomplete active round draft from the store. */
+    fun reload() {
+        synchronized(writeLock) {
+            _savedRounds.value = loadSaved()
+            val draft = loadDraftRound()
+            if (draft != null && !draft.isComplete) {
+                _currentRound.value = draft
+                _currentPlayer.value = store.getString(ACTIVE_PLAYER_KEY)
+                    ?.takeIf { it in draft.playerNames }
+                    ?: draft.playerNames.firstOrNull()
+            } else {
+                if (draft != null) clearDraftStorage()
+                _currentRound.value = null
+                _currentPlayer.value = null
+            }
+        }
     }
 
     fun startNewRound(
@@ -52,63 +76,129 @@ class ScoringRepository(private val store: KeyValueStore) {
         useWeighting: Boolean = true,
         now: Instant = Instant.now(),
     ) {
-        _currentRound.value = ScoredRound(
-            id = now.toEpochMilli().toString(),
-            playerNames = playerNames,
-            startedAt = now,
-            coursePars = customPars ?: ScoredRound.defaultCourse(),
-            scores = emptyList(),
-            useWeighting = useWeighting,
-        )
-        _currentPlayer.value = playerNames.firstOrNull()
+        synchronized(writeLock) {
+            val round = ScoredRound(
+                id = now.toEpochMilli().toString(),
+                playerNames = playerNames,
+                startedAt = now,
+                coursePars = customPars ?: ScoredRound.defaultCourse(),
+                scores = emptyList(),
+                useWeighting = useWeighting,
+            )
+            val initialPlayer = playerNames.firstOrNull()
+            _currentRound.updateAndGet { round }
+            _currentPlayer.updateAndGet { initialPlayer }
+            store.remove(ACTIVE_HOLE_DRAFT_KEY)
+            persistDraft(round, initialPlayer)
+        }
     }
 
     fun setCurrentPlayer(playerName: String) {
-        _currentPlayer.value = playerName
+        synchronized(writeLock) {
+            _currentPlayer.updateAndGet { playerName }
+            store.putString(ACTIVE_PLAYER_KEY, playerName)
+        }
     }
 
     fun addHoleScore(score: HoleScore, now: Instant = Instant.now()) {
-        val round = _currentRound.value ?: return
-        if (_currentPlayer.value == null) return
+        synchronized(writeLock) {
+            if (_currentPlayer.value == null) return
 
-        // Re-entering a hole replaces its record rather than creating a
-        // duplicate (for example after navigation restored round progress).
-        val updatedScores = round.scores.filterNot {
-            it.holeNumber == score.holeNumber && it.playerName == score.playerName
-        } + score
-        val willBeComplete = round.playerNames.all { player ->
-            updatedScores.filter { it.playerName == player }.map { it.holeNumber }.distinct().size >=
-                round.coursePars.size
+            val updated = _currentRound.updateAndGet { round ->
+                if (round == null) return@updateAndGet null
+
+                // Re-entering a hole replaces its record rather than creating a
+                // duplicate (for example after navigation restored round progress).
+                val updatedScores = round.scores.filterNot {
+                    it.holeNumber == score.holeNumber && it.playerName == score.playerName
+                } + score
+                val willBeComplete = round.playerNames.all { player ->
+                    updatedScores.filter { it.playerName == player }.map { it.holeNumber }.distinct().size >=
+                        round.coursePars.size
+                }
+
+                round.copy(
+                    completedAt = if (willBeComplete) now else null,
+                    scores = updatedScores,
+                )
+            } ?: return
+
+            if (updated.isComplete) {
+                saveRound(updated)
+                clearDraftStorage()
+            } else {
+                persistDraft(updated, _currentPlayer.value)
+            }
         }
-
-        val updated = round.copy(
-            completedAt = if (willBeComplete) now else null,
-            scores = updatedScores,
-        )
-        _currentRound.value = updated
-
-        if (updated.isComplete) saveRound(updated)
     }
 
     fun undoLastScore() {
-        val round = _currentRound.value ?: return
-        if (round.scores.isEmpty()) return
+        synchronized(writeLock) {
+            var undone = false
+            var removedRoundId: String? = null
+            val updated = _currentRound.updateAndGet { round ->
+                undone = false
+                removedRoundId = null
+                if (round == null || round.scores.isEmpty()) return@updateAndGet round
+                undone = true
+                val remainingScores = round.scores.dropLast(1)
+                val next = round.copy(
+                    // Reset completion, since a hole is being taken back.
+                    completedAt = null,
+                    scores = remainingScores,
+                )
+                if (next.isComplete) {
+                    round.copy(scores = remainingScores)
+                } else {
+                    if (round.isComplete) removedRoundId = round.id
+                    next
+                }
+            } ?: return
+            if (!undone) return
 
-        _currentRound.value = round.copy(
-            // Reset completion, since a hole is being taken back.
-            completedAt = null,
-            scores = round.scores.dropLast(1),
-        )
+            removedRoundId?.let { id ->
+                val remaining = _savedRounds.updateAndGet { list -> list.filterNot { it.id == id } }
+                persistSaved(remaining)
+            }
+            if (updated.isComplete) {
+                saveRound(updated)
+                clearDraftStorage()
+            } else {
+                persistDraft(updated, _currentPlayer.value)
+            }
+        }
     }
 
     fun clearCurrentRound() {
-        _currentRound.value = null
-        _currentPlayer.value = null
+        synchronized(writeLock) {
+            _currentRound.updateAndGet { null }
+            _currentPlayer.updateAndGet { null }
+            clearDraftStorage()
+        }
+    }
+
+    fun saveHoleDraft(draft: ActiveHoleDraft?) {
+        synchronized(writeLock) {
+            if (draft == null) {
+                store.remove(ACTIVE_HOLE_DRAFT_KEY)
+            } else {
+                store.putString(ACTIVE_HOLE_DRAFT_KEY, draft.toJson().toString())
+            }
+        }
+    }
+
+    fun loadHoleDraft(): ActiveHoleDraft? {
+        val raw = store.getString(ACTIVE_HOLE_DRAFT_KEY) ?: return null
+        return runCatching {
+            ActiveHoleDraft.fromJson(json.parseToJsonElement(raw).jsonObject)
+        }.getOrNull()
     }
 
     fun deleteRound(id: String) {
-        _savedRounds.value = _savedRounds.value.filterNot { it.id == id }
-        persist()
+        synchronized(writeLock) {
+            val remaining = _savedRounds.updateAndGet { list -> list.filterNot { it.id == id } }
+            persistSaved(remaining)
+        }
     }
 
     fun roundsForPlayer(playerName: String): List<ScoredRound> =
@@ -142,22 +232,48 @@ class ScoringRepository(private val store: KeyValueStore) {
 
     private fun saveRound(round: ScoredRound) {
         if (!round.isComplete) return
-        val rounds = _savedRounds.value.toMutableList()
-        val existing = rounds.indexOfFirst { it.id == round.id }
-        if (existing == -1) rounds += round else rounds[existing] = round
-        _savedRounds.value = rounds
-        persist()
+        val updated = _savedRounds.updateAndGet { current ->
+            val existing = current.indexOfFirst { it.id == round.id }
+            if (existing == -1) {
+                current + round
+            } else {
+                current.toMutableList().apply { set(existing, round) }
+            }
+        }
+        persistSaved(updated)
     }
 
-    private fun persist() {
-        store.putStringList(KEY, _savedRounds.value.map { it.toJson().toString() })
+    private fun persistSaved(rounds: List<ScoredRound>) {
+        store.putStringList(KEY, rounds.map { it.toJson().toString() })
+    }
+
+    private fun persistDraft(round: ScoredRound, playerName: String?) {
+        store.putString(ACTIVE_ROUND_KEY, round.toJson().toString())
+        if (playerName != null) {
+            store.putString(ACTIVE_PLAYER_KEY, playerName)
+        } else {
+            store.remove(ACTIVE_PLAYER_KEY)
+        }
+    }
+
+    private fun clearDraftStorage() {
+        store.remove(ACTIVE_ROUND_KEY)
+        store.remove(ACTIVE_PLAYER_KEY)
+        store.remove(ACTIVE_HOLE_DRAFT_KEY)
+    }
+
+    private fun loadDraftRound(): ScoredRound? {
+        val raw = store.getString(ACTIVE_ROUND_KEY) ?: return null
+        return runCatching {
+            ScoredRound.fromJson(json.parseToJsonElement(raw).jsonObject)
+        }.getOrNull()
     }
 
     /**
      * Decode entry by entry: one corrupt record must not discard the rest of the
      * user's round history, and must not leave the repository unable to save.
      */
-    private fun load(): List<ScoredRound> {
+    private fun loadSaved(): List<ScoredRound> {
         val stored = store.getStringList(KEY) ?: return emptyList()
         val loaded = ArrayList<ScoredRound>(stored.size)
         for (entry in stored) {
@@ -170,9 +286,9 @@ class ScoringRepository(private val store: KeyValueStore) {
 
     companion object {
         const val KEY = "saved_rounds"
+        const val ACTIVE_ROUND_KEY = "active_scored_round"
+        const val ACTIVE_PLAYER_KEY = "active_scored_player"
+        const val ACTIVE_HOLE_DRAFT_KEY = "active_hole_draft"
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-
-        /** Exposed so the app layer can share one parser configuration. */
-        fun parseRound(raw: String): JsonObject = json.parseToJsonElement(raw).jsonObject
     }
 }

@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,6 +19,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RemoveCircle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -152,7 +151,7 @@ fun StartRoundScreen(onBack: () -> Unit, onRoundStarted: () -> Unit) {
                 Column {
                     SwitchRow(
                         title = "Use difficulty weighting",
-                        subtitle = "Harder challenges earn bonus points",
+                        subtitle = "Multiplies each hole's score by its challenge difficulty (lower wins)",
                         checked = useWeighting,
                         onCheckedChange = { useWeighting = it },
                     )
@@ -190,18 +189,25 @@ fun StartRoundScreen(onBack: () -> Unit, onRoundStarted: () -> Unit) {
                             }
                         }
                         Spacer(Modifier.height(16.dp))
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(6),
-                            modifier = Modifier.heightIn(max = 240.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(pars.size) { index ->
-                                ParTile(
-                                    hole = index + 1,
-                                    par = pars[index],
-                                    onClick = { parPickerHole = index },
-                                )
+                        val rows = pars.indices.chunked(6)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rows.forEach { rowIndices ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    rowIndices.forEach { index ->
+                                        ParTile(
+                                            hole = index + 1,
+                                            par = pars[index],
+                                            onClick = { parPickerHole = index },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    repeat(6 - rowIndices.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
                             }
                         }
                     }
@@ -287,7 +293,13 @@ private fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -298,16 +310,22 @@ private fun SwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
 @Composable
-private fun ParTile(hole: Int, par: Int, onClick: () -> Unit) {
+private fun ParTile(
+    hole: Int,
+    par: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         onClick = onClick,
         color = AppColors.Roulette.copy(alpha = 0.16f),
         shape = MaterialTheme.shapes.small,
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Column(
             modifier = Modifier

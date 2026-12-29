@@ -127,11 +127,14 @@ object AngleCalculator {
     }
 
     /**
-     * The X-factor: the signed angle between the shoulder plane and the hip
-     * plane, projected onto the horizontal plane.
+     * The X-factor: the signed angle (`-180°..+180°`) between the shoulder plane
+     * and the hip plane, projected onto the horizontal plane.
      *
-     * A positive value means the shoulders have rotated further than the hips —
-     * the key mechanical advantage in disc golf and golf.
+     * Sign encodes rotation direction (a positive value means the shoulders have
+     * rotated further than the hips in the right-handed reference frame). Pro
+     * baseline `x_factor_deg` entries are unsigned magnitudes (`>= 0`), so callers
+     * comparing against pro baselines must normalize via
+     * `ProBaselineDatabase.comparableAngle("xFactor", value)`.
      *
      * Returns [Double.NaN] if depth data is degenerate.
      */

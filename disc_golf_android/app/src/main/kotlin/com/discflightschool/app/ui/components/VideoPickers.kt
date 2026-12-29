@@ -1,15 +1,19 @@
 package com.discflightschool.app.ui.components
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +33,7 @@ import kotlinx.coroutines.launch
 class VideoPickers internal constructor(
     private val onPick: () -> Unit,
     private val onRecord: () -> Unit,
+    val isImporting: Boolean = false,
 ) {
     /** Open the system photo picker, filtered to video. */
     fun pickFromLibrary() = onPick()
@@ -53,24 +58,32 @@ fun rememberVideoPickers(
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val currentOnVideoReady by rememberUpdatedState(onVideoReady)
+    val currentOnFailed by rememberUpdatedState(onFailed)
 
     // Saved, not merely remembered: the camera is another app, and Android can
     // reclaim this process while it is in front. The result still arrives after
     // recreation, and without the path the recording would be reported as a
     // failure and left behind as an orphaned file.
     var captureTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var isImporting by remember { mutableStateOf(false) }
 
     val pickLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri: Uri? ->
         // Backing out of the picker is a choice, not a failure: nothing to say.
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || isImporting) return@rememberLauncherForActivityResult
         scope.launch {
-            val path = container.videoLibrary.importVideo(uri)
-            if (path != null) {
-                onVideoReady(path)
-            } else {
-                onFailed("That video could not be opened. Try a different clip.")
+            isImporting = true
+            try {
+                val path = container.videoLibrary.importVideo(uri)
+                if (path != null) {
+                    currentOnVideoReady(path)
+                } else {
+                    currentOnFailed("That video could not be opened. Try a different clip.")
+                }
+            } finally {
+                isImporting = false
             }
         }
     }
@@ -82,10 +95,30 @@ fun rememberVideoPickers(
         captureTargetPath = null
         if (saved && file != null && file.length() > 0) {
             container.videoLibrary.setCurrentVideo(file.absolutePath)
-            onVideoReady(file.absolutePath)
+            currentOnVideoReady(file.absolutePath)
         } else {
             file?.delete()
-            onFailed("No video was recorded. Record a throw and confirm it.")
+            currentOnFailed("No video was recorded. Record a throw and confirm it.")
+        }
+    }
+
+    fun launchCapture() {
+        var targetFile: File? = null
+        try {
+            val (file, uri) = container.videoLibrary.newCaptureTarget()
+            targetFile = file
+            captureTargetPath = file.absolutePath
+            captureLauncher.launch(uri)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "No camera app available to record video", e)
+            captureTargetPath = null
+            targetFile?.delete()
+            currentOnFailed("No camera app was found on this device.")
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not launch video capture", e)
+            captureTargetPath = null
+            targetFile?.delete()
+            currentOnFailed("Could not open the camera to record a video.")
         }
     }
 
@@ -93,37 +126,54 @@ fun rememberVideoPickers(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (!granted) {
-            onFailed("Camera permission is needed to record a throw.")
+            currentOnFailed("Camera permission is needed to record a throw.")
             return@rememberLauncherForActivityResult
         }
-        val (file, uri) = container.videoLibrary.newCaptureTarget()
-        captureTargetPath = file.absolutePath
-        captureLauncher.launch(uri)
+        launchCapture()
     }
 
-    return remember(pickLauncher, captureLauncher, cameraPermissionLauncher) {
+    return remember(pickLauncher, captureLauncher, cameraPermissionLauncher, isImporting) {
         VideoPickers(
+            isImporting = isImporting,
             onPick = {
-                pickLauncher.launch(
-                    androidx.activity.result.PickVisualMediaRequest(
-                        ActivityResultContracts.PickVisualMedia.VideoOnly,
-                    ),
-                )
+                if (isImporting) return@VideoPickers
+                try {
+                    pickLauncher.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.VideoOnly,
+                        ),
+                    )
+                } catch (e: ActivityNotFoundException) {
+                    Log.w(TAG, "No media picker available", e)
+                    currentOnFailed("No media picker was found on this device.")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not open the video picker", e)
+                    currentOnFailed("Could not open the video picker.")
+                }
             },
             onRecord = {
+                if (isImporting) return@VideoPickers
                 val granted = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.CAMERA,
                 ) == PackageManager.PERMISSION_GRANTED
 
                 if (granted) {
-                    val (file, uri) = container.videoLibrary.newCaptureTarget()
-                    captureTargetPath = file.absolutePath
-                    captureLauncher.launch(uri)
+                    launchCapture()
                 } else {
-                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    try {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    } catch (e: ActivityNotFoundException) {
+                        Log.w(TAG, "Could not request camera permission", e)
+                        currentOnFailed("Could not request camera permission.")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not request camera permission", e)
+                        currentOnFailed("Could not request camera permission.")
+                    }
                 }
             },
         )
     }
 }
+
+private const val TAG = "VideoPickers"

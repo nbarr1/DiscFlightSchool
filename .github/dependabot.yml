@@ -7,11 +7,25 @@ updates:
     schedule:
       interval: weekly
     groups:
+      android-gradle-toolchain:
+        patterns:
+          - "com.android.application"
+          - "com.android.library"
+          - "com.android.tools*"
+          - "gradle-wrapper"
+          - "org.gradle.toolchains*"
       androidx:
-        patterns: ["androidx.*"]
+        patterns:
+          - "androidx.*"
       kotlin:
-        patterns: ["org.jetbrains.kotlin*", "org.jetbrains.kotlinx*"]
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "org.jetbrains.kotlinx*"
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"

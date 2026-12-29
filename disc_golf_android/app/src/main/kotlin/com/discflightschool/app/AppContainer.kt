@@ -2,7 +2,6 @@ package com.discflightschool.app
 
 import android.content.Context
 import com.discflightschool.app.data.AssetContent
-import com.discflightschool.app.data.EncryptedSecretStore
 import com.discflightschool.app.data.KnowledgeBaseRepository
 import com.discflightschool.app.data.ProBaselineRepository
 import com.discflightschool.app.data.SharedPreferencesStore
@@ -40,14 +39,6 @@ class AppContainer(context: Context) {
         // it visible to the repositories below.
         migrateFlutterPreferences(appContext, it)
     }
-    private val secretStore = EncryptedSecretStore(appContext).also {
-        // Earlier versions let the user store an Anthropic API key for AI
-        // search. That feature is gone, so nothing reads the key any more;
-        // removing it keeps a credential from lingering on the device unused.
-        it.delete(LEGACY_ANTHROPIC_API_KEY)
-        // The same for the removed disc-training uploads' server key.
-        it.delete(LEGACY_TRAINING_API_KEY)
-    }
 
     val appPreferences = AppPreferences(preferencesStore)
 
@@ -72,13 +63,5 @@ class AppContainer(context: Context) {
     /** Releases the native resources held for the life of the process. */
     fun shutdown() {
         postureAnalyzer.close()
-    }
-
-    private companion object {
-        /** Where the removed AI search feature kept its key in encrypted storage. */
-        const val LEGACY_ANTHROPIC_API_KEY = "anthropic_api_key"
-
-        /** Where the removed training-upload feature kept its server key. */
-        const val LEGACY_TRAINING_API_KEY = "training_api_key"
     }
 }

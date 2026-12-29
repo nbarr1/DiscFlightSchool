@@ -72,17 +72,19 @@ object FormSuggestions {
                     }
                 }
 
-                if (refAngle == null || refSD == null || refSD == 0.0) continue
-                val deviationSD = (userAngle - refAngle) / refSD
+                if (refAngle == null || refSD == null || !refAngle.isFinite() || !refSD.isFinite() || refSD == 0.0) continue
+                if (!userAngle.isFinite()) continue
+                val comparableUser = ProBaselineDatabase.comparableAngle(appKey, userAngle)
+                val deviationSD = (comparableUser - refAngle) / refSD
 
                 // Only flag deviations beyond one standard deviation.
-                if (abs(deviationSD) <= 1.0) continue
+                if (!deviationSD.isFinite() || abs(deviationSD) <= 1.0) continue
 
                 suggestionForAngle(
                     appKey = appKey,
                     phaseName = phaseName,
                     throwType = throwType,
-                    userAngle = userAngle,
+                    userAngle = comparableUser,
                     refAngle = refAngle,
                     refLabel = refLabel,
                     deviationSD = deviationSD,
@@ -103,8 +105,11 @@ object FormSuggestions {
         refLabel: String,
         deviationSD: Double,
     ): FormSuggestion? {
+        if (!userAngle.isFinite() || !refAngle.isFinite() || !deviationSD.isFinite() || abs(deviationSD) <= 1.0) {
+            return null
+        }
         val phaseLabel = phaseName.replace('_', ' ')
-        val user = format1(userAngle)
+        val user = format1(ProBaselineDatabase.comparableAngle(appKey, userAngle))
         val ref = format1(refAngle)
         val direction = if (deviationSD > 0) "above" else "below"
 
@@ -156,9 +161,9 @@ object FormSuggestions {
             "rightKneeAngle", "leftKneeAngle" -> {
                 val side = PostureMath.kneeSideLabel(appKey, throwType) ?: return null
                 val cue = if (deviationSD < -1) {
-                    "bend more to load the legs for power"
-                } else {
                     "straighten to drive through the throw"
+                } else {
+                    "bend more to load the legs for power"
                 }
                 FormSuggestion(
                     "Your $side knee at $phaseLabel ($user°) is $direction the $refLabel " +
@@ -223,5 +228,8 @@ object FormSuggestions {
         FormSuggestion("Try recording from different angles for a fuller picture"),
     )
 
-    private fun format1(value: Double) = String.format(Locale.US, "%.1f", value)
+    private fun format1(value: Double): String {
+        val normalized = if (value == 0.0) 0.0 else value
+        return String.format(Locale.US, "%.1f", normalized)
+    }
 }

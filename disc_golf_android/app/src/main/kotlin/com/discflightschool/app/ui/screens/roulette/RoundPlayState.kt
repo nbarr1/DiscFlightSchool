@@ -3,6 +3,7 @@ package com.discflightschool.app.ui.screens.roulette
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import com.discflightschool.core.model.RouletteResult
 import com.discflightschool.core.model.ScoredRound
 import com.discflightschool.core.model.ThrowRecord
 
@@ -10,6 +11,8 @@ import com.discflightschool.core.model.ThrowRecord
 class RoundPlayState {
     var roundId: String? = null
     val holeNumber = mutableStateOf(1)
+    val isPutting = mutableStateOf(false)
+    val challenge = mutableStateOf<RouletteResult?>(null)
     val currentThrows = mutableStateListOf<ThrowRecord>()
     val playerThrows = mutableStateMapOf<String, List<ThrowRecord>>()
     val playerStrokes = mutableStateMapOf<String, Int>()
@@ -24,6 +27,8 @@ class RoundPlayState {
             }
         } ?: (round.coursePars.size + 1)
         holeNumber.value = firstIncomplete
+        isPutting.value = false
+        challenge.value = null
         currentThrows.clear()
         playerThrows.clear()
         playerStrokes.clear()
@@ -33,5 +38,16 @@ class RoundPlayState {
             playerThrows[score.playerName] = score.throws
             playerStrokes[score.playerName] = score.strokes
         }
+    }
+
+    fun clear() {
+        roundId = null
+        holeNumber.value = 1
+        isPutting.value = false
+        challenge.value = null
+        currentThrows.clear()
+        playerThrows.clear()
+        playerStrokes.clear()
+        completedPlayers.clear()
     }
 }

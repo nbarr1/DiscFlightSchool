@@ -1,0 +1,320 @@
+package com.discflightschool.app.ui.screens.formcoach
+
+import com.discflightschool.app.ui.WorkbenchState
+import com.discflightschool.app.video.FrameExtractor
+import com.discflightschool.core.baseline.ProBaselineDatabase
+import com.discflightschool.core.data.FormHistoryRepository
+import com.discflightschool.core.data.InMemoryKeyValueStore
+import com.discflightschool.core.model.FormAnalysis
+import com.discflightschool.core.model.FormFrame
+import com.discflightschool.core.model.ThrowTypes
+import java.io.File
+import java.time.Instant
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Pure-JVM verification of PostureAnalysisController pro filtering, phase remapping, history upserts, and helpers. */
+class PostureAnalysisControllerTest {
+
+    private fun loadRealDatabase(): ProBaselineDatabase =
+        ProBaselineDatabase.parse(locateAsset("pro_baseline_db.json").readText())
+
+    private fun syntheticDatabase(): ProBaselineDatabase = ProBaselineDatabase.parse(
+        """
+        {
+          "players": {
+            "Backhand Only Pro": {
+              "throws": {
+                "BH": {
+                  "phases": {
+                    "reach_back": { "elbow_flexion_deg": 165.0 },
+                    "power_pocket": { "elbow_flexion_deg": 75.0 },
+                    "release": { "elbow_flexion_deg": 150.0 },
+                    "follow_through": { "elbow_flexion_deg": 115.0 }
+                  }
+                }
+              }
+            },
+            "Both Throws Pro": {
+              "throws": {
+                "BH": {
+                  "phases": {
+                    "reach_back": { "elbow_flexion_deg": 160.0 },
+                    "power_pocket": { "elbow_flexion_deg": 80.0 },
+                    "release": { "elbow_flexion_deg": 150.0 },
+                    "follow_through": { "elbow_flexion_deg": 110.0 }
+                  }
+                },
+                "FH": {
+                  "phases": {
+                    "wind_up": { "elbow_flexion_deg": 110.0 },
+                    "power_pocket": { "elbow_flexion_deg": 90.0 },
+                    "release": { "elbow_flexion_deg": 155.0 },
+                    "follow_through": { "elbow_flexion_deg": 130.0 }
+                  }
+                }
+              }
+            }
+          }
+        }
+        """.trimIndent(),
+    )
+
+    private fun sampleAnalysis(
+        id: String = "session-1",
+        elbowAngle: Double = 90.0,
+        isMock: Boolean = false,
+    ): FormAnalysis {
+        val frames = (0 until 10).map { i ->
+            FormFrame(
+                timestampMs = i * FrameExtractor.POSE_INTERVAL_MS,
+                angles = mapOf(
+                    "rightElbowAngle" to elbowAngle,
+                    "rightShoulderAngle" to 100.0,
+                    "rightKneeAngle" to 160.0,
+                    "spineAngle" to 85.0,
+                ),
+            )
+        }
+        return FormAnalysis(
+            id = id,
+            date = Instant.parse("2026-06-01T12:00:00Z"),
+            videoPath = "/tmp/clip.mp4",
+            frames = frames,
+            score = 0.0,
+            isMock = isMock,
+        )
+    }
+
+    @Test
+    fun `initial analysis without pro saves null score and mock analysis never saves to history`() = runTest {
+        val store = InMemoryKeyValueStore()
+        val history = FormHistoryRepository(store)
+        val workbench = WorkbenchState()
+        val db = loadRealDatabase()
+        val controller = PostureAnalysisController(workbench, history) { db }
+
+        // Mock analysis must never write a session record
+        workbench.analysis = sampleAnalysis(id = "mock-1", isMock = true)
+        controller.refreshDerived(persistHistory = true)
+        assertTrue(history.sessions.value.isEmpty())
+
+        // Real analysis without a selected pro saves with score = null (not 0.0)
+        workbench.analysis = sampleAnalysis(id = "real-1", isMock = false)
+        workbench.phaseFrameIndices = mapOf("reach_back" to 1, "power_pocket" to 4, "release" to 7, "follow_through" to 9)
+        controller.refreshDerived(persistHistory = true)
+        controller.startVerificationIfNeeded()
+
+        assertEquals(0, workbench.verificationIndex)
+        assertEquals(1, history.sessions.value.size)
+        val saved = history.sessions.value.first()
+        assertEquals("real-1", saved.id)
+        assertNull(saved.score)
+        assertNull(saved.proPlayer)
+    }
+
+    @Test
+    fun `selectPro upserts single session record preserving distanceFeet and clears score on null`() = runTest {
+        val history = FormHistoryRepository(InMemoryKeyValueStore())
+        val workbench = WorkbenchState()
+        val db = loadRealDatabase()
+        val pro = db.playerNames.first { db.hasThrowType(it, ThrowTypes.BACKHAND) }
+        val controller = PostureAnalysisController(workbench, history) { db }
+
+        workbench.analysis = sampleAnalysis(id = "s-1", elbowAngle = 120.0)
+        controller.refreshDerived(persistHistory = true)
+        assertTrue(controller.saveDistance("s-1", 345.5))
+        assertEquals(1, history.sessions.value.size)
+        assertNull(history.sessions.value.first().score)
+        assertEquals(345.5, history.sessions.value.first().distanceFeet!!, 1e-9)
+
+        // Selecting a pro updates score in-place (still 1 record) and keeps distanceFeet
+        controller.selectPro(pro)
+        assertEquals(1, history.sessions.value.size)
+        val withPro = history.sessions.value.first()
+        assertNotNull(withPro.score)
+        assertEquals(pro, withPro.proPlayer)
+        assertEquals(345.5, withPro.distanceFeet!!, 1e-9)
+
+        // Post-pose-correction refresh updates score & avgAngles in-place
+        workbench.analysis = sampleAnalysis(id = "s-1", elbowAngle = 75.0)
+        controller.refreshDerived(persistHistory = true)
+        assertEquals(1, history.sessions.value.size)
+        assertEquals(75.0, history.sessions.value.first().avgAngles.getValue("rightElbowAngle"), 1e-6)
+        assertEquals(345.5, history.sessions.value.first().distanceFeet!!, 1e-9)
+
+        // Clearing pro sets score back to null while preserving distanceFeet
+        controller.selectPro(null)
+        assertEquals(1, history.sessions.value.size)
+        assertNull(history.sessions.value.first().score)
+        assertEquals(345.5, history.sessions.value.first().distanceFeet!!, 1e-9)
+    }
+
+    @Test
+    fun `selectThrowType remaps reach_back and wind_up, filters pros, and clears unsupported pro`() = runTest {
+        val history = FormHistoryRepository(InMemoryKeyValueStore())
+        val workbench = WorkbenchState()
+        val db = syntheticDatabase()
+        val controller = PostureAnalysisController(workbench, history) { db }
+
+        workbench.proPlayer = "Backhand Only Pro"
+        workbench.throwType = ThrowTypes.BACKHAND
+        workbench.phaseFrameIndices = mapOf(
+            "reach_back" to 2,
+            "plant" to 4,
+            "power_pocket" to 5,
+            "release" to 7,
+            "follow_through" to 9,
+        )
+        workbench.analysis = sampleAnalysis(id = "s-toggle")
+
+        controller.refreshDerived(persistHistory = true)
+        assertEquals(listOf("Backhand Only Pro", "Both Throws Pro"), controller.state.value.players)
+        assertEquals("Backhand Only Pro", workbench.proPlayer)
+
+        // Toggle to Forehand -> Backhand Only Pro dropped, reach_back remapped to wind_up, plant kept
+        controller.selectThrowType(ThrowTypes.FOREHAND)
+        assertEquals(ThrowTypes.FOREHAND, workbench.throwType)
+        assertNull(workbench.proPlayer)
+        assertEquals(listOf("Both Throws Pro"), controller.state.value.players)
+        assertEquals(2, workbench.phaseFrameIndices["wind_up"])
+        assertNull(workbench.phaseFrameIndices["reach_back"])
+        assertEquals(4, workbench.phaseFrameIndices["plant"])
+        assertEquals(ThrowTypes.FOREHAND, history.sessions.value.first().throwType)
+        assertNull(history.sessions.value.first().score)
+
+        // Toggle back to Backhand -> wind_up remapped back to reach_back
+        controller.selectThrowType(ThrowTypes.BACKHAND)
+        assertEquals(2, workbench.phaseFrameIndices["reach_back"])
+        assertNull(workbench.phaseFrameIndices["wind_up"])
+    }
+
+    @Test
+    fun `approveCurrentPhase advances workbench verificationIndex and resets on completion`() {
+        val history = FormHistoryRepository(InMemoryKeyValueStore())
+        val workbench = WorkbenchState()
+        workbench.phaseFrameIndices = mapOf("reach_back" to 1, "release" to 5)
+        val controller = PostureAnalysisController(workbench, history) { null }
+
+        controller.startVerificationIfNeeded()
+        assertEquals(0, workbench.verificationIndex)
+        assertFalse(controller.approveCurrentPhase(sortedPhaseCount = 2))
+        assertEquals(1, workbench.verificationIndex)
+        assertTrue(controller.approveCurrentPhase(sortedPhaseCount = 2))
+        assertEquals(-1, workbench.verificationIndex)
+    }
+
+    @Test
+    fun `unionAngleKeys and angleSeries recover keys when frame 0 is empty and emit NaN for gaps`() {
+        val frames = listOf(
+            FormFrame(timestampMs = 0),
+            FormFrame(timestampMs = 50, angles = mapOf("rightElbowAngle" to 95.0)),
+            FormFrame(timestampMs = 100, angles = mapOf("rightElbowAngle" to 120.0, "xFactor" to 42.0)),
+            FormFrame(timestampMs = 150, angles = mapOf("xFactor" to 38.0)),
+        )
+
+        val keys = PostureAnalysisController.unionAngleKeys(frames)
+        assertEquals(listOf("rightElbowAngle", "xFactor"), keys)
+
+        val elbowSeries = PostureAnalysisController.angleSeries(frames, "rightElbowAngle")
+        assertTrue(elbowSeries[0].isNaN())
+        assertEquals(95.0, elbowSeries[1], 1e-9)
+        assertEquals(120.0, elbowSeries[2], 1e-9)
+        assertTrue(elbowSeries[3].isNaN())
+    }
+
+    @Test
+    fun `phaseMarkersFor maps marked phases and evenly spaced fallback`() {
+        val proPhaseAngles = mapOf(
+            "reach_back" to mapOf("rightElbowAngle" to 165.0),
+            "power_pocket" to mapOf("rightElbowAngle" to 75.0),
+            "release" to mapOf("rightElbowAngle" to 150.0),
+            "follow_through" to mapOf("rightElbowAngle" to 110.0),
+        )
+        val phases = listOf("reach_back", "power_pocket", "release", "follow_through")
+
+        val marked = PostureAnalysisController.phaseMarkersFor(
+            angleKeys = setOf("rightElbowAngle"),
+            proPhaseAngles = proPhaseAngles,
+            phaseFrameIndices = mapOf("reach_back" to 2, "power_pocket" to 5, "release" to 8, "follow_through" to 10),
+            phases = phases,
+            frameCount = 11,
+        )
+        val elbowMarkers = marked.getValue("rightElbowAngle")
+        assertEquals(4, elbowMarkers.size)
+        assertEquals(0.2, elbowMarkers[0].t, 1e-9)
+        assertEquals("RB", elbowMarkers[0].label)
+        assertEquals(1.0, elbowMarkers[3].t, 1e-9)
+        assertEquals("FT", elbowMarkers[3].label)
+
+        // Fallback when unmarked (or only plant marked)
+        val fallback = PostureAnalysisController.phaseMarkersFor(
+            angleKeys = setOf("rightElbowAngle"),
+            proPhaseAngles = proPhaseAngles,
+            phaseFrameIndices = mapOf("plant" to 3),
+            phases = phases,
+            frameCount = 31,
+        )
+        assertEquals(0.0, fallback.getValue("rightElbowAngle")[0].t, 1e-9)
+        assertEquals(1.0, fallback.getValue("rightElbowAngle")[3].t, 1e-9)
+    }
+
+    @Test
+    fun `endBoundMs, throwTypeLabel, distance formatting, and validation bounds work accurately`() {
+        assertEquals(1_000L, PostureAnalysisController.endBoundMs(1_000L, frameCount = 0))
+        assertEquals(1_000L, PostureAnalysisController.endBoundMs(1_000L, frameCount = 1))
+        assertEquals(1_450L, PostureAnalysisController.endBoundMs(1_000L, frameCount = 10))
+
+        assertEquals("Backhand", PostureAnalysisController.throwTypeLabel(ThrowTypes.BACKHAND))
+        assertEquals("Forehand", PostureAnalysisController.throwTypeLabel(ThrowTypes.FOREHAND))
+
+        assertEquals("", PostureAnalysisController.formatDistanceInput(null))
+        assertEquals("", PostureAnalysisController.formatDistanceInput(Double.NaN))
+        assertEquals("310", PostureAnalysisController.formatDistanceInput(310.0))
+        assertEquals("312.5", PostureAnalysisController.formatDistanceInput(312.5))
+        assertEquals("312.25", PostureAnalysisController.formatDistanceInput(312.25))
+
+        assertTrue(PostureAnalysisController.isValidDistanceInput(""))
+        assertTrue(PostureAnalysisController.isValidDistanceInput("1"))
+        assertTrue(PostureAnalysisController.isValidDistanceInput("312.5"))
+        assertTrue(PostureAnalysisController.isValidDistanceInput("1500"))
+        assertFalse(PostureAnalysisController.isValidDistanceInput("0"))
+        assertFalse(PostureAnalysisController.isValidDistanceInput("0.5"))
+        assertFalse(PostureAnalysisController.isValidDistanceInput("-10"))
+        assertFalse(PostureAnalysisController.isValidDistanceInput("1500.1"))
+        assertFalse(PostureAnalysisController.isValidDistanceInput("abc"))
+
+        val history = FormHistoryRepository(InMemoryKeyValueStore())
+        val workbench = WorkbenchState()
+        val controller = PostureAnalysisController(workbench, history) { null }
+        workbench.analysis = sampleAnalysis(id = "dist-1")
+        runTest { controller.refreshDerived(persistHistory = true) }
+
+        assertFalse(controller.saveDistance("dist-1", 0.5))
+        assertFalse(controller.saveDistance("dist-1", 1501.0))
+        assertFalse(controller.saveDistance("dist-1", Double.NaN))
+        assertTrue(controller.saveDistance("dist-1", 402.5))
+        assertEquals(402.5, history.sessions.value.first().distanceFeet!!, 1e-9)
+        assertTrue(controller.saveDistance("dist-1", null))
+        assertNull(history.sessions.value.first().distanceFeet)
+    }
+
+    private fun locateAsset(fileName: String): File {
+        var dir: File? = File("").absoluteFile
+        while (dir != null) {
+            val direct = File(dir, "src/main/assets/data/$fileName")
+            if (direct.isFile) return direct
+            val nested = File(dir, "disc_golf_android/app/src/main/assets/data/$fileName")
+            if (nested.isFile) return nested
+            val appNested = File(dir, "app/src/main/assets/data/$fileName")
+            if (appNested.isFile) return appNested
+            dir = dir.parentFile
+        }
+        error("Could not locate asset $fileName from ${File("").absolutePath}")
+    }
+}

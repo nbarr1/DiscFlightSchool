@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.components.AppTopBar
+import com.discflightschool.app.ui.components.readableWidth
 import com.discflightschool.app.ui.theme.AppColors
 import kotlinx.coroutines.launch
 
@@ -76,10 +77,12 @@ fun ResearchSearchScreen(onBack: () -> Unit) {
     fun ask(question: String) {
         val trimmed = question.trim()
         if (trimmed.isEmpty()) return
-
-        history += QaPair(trimmed, repository.searchLocal(trimmed))
         input = ""
-        scope.launch { listState.animateScrollToItem(history.lastIndex) }
+        scope.launch {
+            repository.load()
+            history += QaPair(trimmed, repository.searchLocal(trimmed))
+            listState.animateScrollToItem(history.lastIndex)
+        }
     }
 
     Scaffold(
@@ -88,7 +91,8 @@ fun ResearchSearchScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .padding(padding)
-                .fillMaxSize(),
+                .fillMaxSize()
+                .readableWidth(),
         ) {
             Box(Modifier.weight(1f)) {
                 if (history.isEmpty()) {

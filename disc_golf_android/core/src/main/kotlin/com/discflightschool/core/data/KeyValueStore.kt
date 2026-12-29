@@ -55,28 +55,3 @@ class InMemoryKeyValueStore(
         values.remove(key)
     }
 }
-
-/**
- * Secret storage, kept separate from [KeyValueStore] so an API key can never be
- * written to ordinary preferences by accident.
- */
-interface SecretStore {
-    fun read(key: String): String?
-    fun write(key: String, value: String)
-    fun delete(key: String)
-}
-
-/** An in-memory [SecretStore] for tests. */
-class InMemorySecretStore : SecretStore {
-    private val values = LinkedHashMap<String, String>()
-
-    override fun read(key: String): String? = values[key]
-
-    override fun write(key: String, value: String) {
-        values[key] = value
-    }
-
-    override fun delete(key: String) {
-        values.remove(key)
-    }
-}

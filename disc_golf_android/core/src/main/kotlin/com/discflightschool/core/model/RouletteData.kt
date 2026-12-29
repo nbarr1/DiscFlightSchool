@@ -3,13 +3,10 @@ package com.discflightschool.core.model
 import com.discflightschool.core.util.DateTimes
 import java.time.Instant
 import kotlin.random.Random
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Putting styles for when a player is in putting range. */
@@ -278,36 +275,6 @@ data class RouletteResult(
             puttStyle = json["puttStyle"]?.takeIf { it !is JsonNull }
                 ?.jsonPrimitive?.content?.let { PuttStyle.fromJson(it) },
             timestamp = DateTimes.parse(json.getValue("timestamp").jsonPrimitive.content),
-        )
-    }
-}
-
-/** A casual (unscored) session of spins shared by a group. */
-data class GameSession(
-    val id: String,
-    val players: List<String>,
-    val results: List<RouletteResult>,
-    val startedAt: Instant,
-    val endedAt: Instant? = null,
-) {
-    fun toJson(): JsonObject = buildJsonObject {
-        put("id", JsonPrimitive(id))
-        put("players", JsonArray(players.map { JsonPrimitive(it) }))
-        put("results", JsonArray(results.map { it.toJson() }))
-        put("startedAt", JsonPrimitive(DateTimes.format(startedAt)))
-        put("endedAt", endedAt?.let { JsonPrimitive(DateTimes.format(it)) } ?: JsonNull)
-    }
-
-    companion object {
-        fun fromJson(json: JsonObject): GameSession = GameSession(
-            id = json.getValue("id").jsonPrimitive.content,
-            players = json.getValue("players").jsonArray.map { it.jsonPrimitive.content },
-            results = json.getValue("results").jsonArray.map {
-                RouletteResult.fromJson(it.jsonObject)
-            },
-            startedAt = DateTimes.parse(json.getValue("startedAt").jsonPrimitive.content),
-            endedAt = json["endedAt"]?.takeIf { it !is JsonNull }
-                ?.jsonPrimitive?.content?.let { DateTimes.parse(it) },
         )
     }
 }

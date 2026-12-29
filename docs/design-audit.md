@@ -4,11 +4,11 @@ This document records an Impeccable audit and polish pass over the Disc Flight S
 
 ## Scope
 
-The repository contains one client app: the Android app (Kotlin, Jetpack Compose, Material 3). There is no iOS app and no web app in the repository, so neither was audited or changed. The `server/` tracking service has no user interface.
+The repository contains one client app: the Android app (Kotlin, Jetpack Compose, Material 3). There is no iOS app and no web app in the repository, so neither was audited or changed. The `server/` tracking service (later removed in PR #83) had no user interface.
 
 ## Rollback point
 
-The branch `pre-impeccable` points at `main` as it stood before this pass (commit `1ee3101`). To roll back after merging, revert the merge commit, or reset to `pre-impeccable`.
+Commit `1ee3101` is `main` as it stood before this pass (the temporary `pre-impeccable` branch has since been deleted). To roll back after merging, revert the merge commit or reset to `1ee3101`.
 
 ## Health scores
 
@@ -74,7 +74,7 @@ The following table scores each audit dimension from 0 to 4, before and after th
 
 - `PrivacyPolicy.kt` stays in sync with `docs/privacy-policy.md`, and tests compare them.
 - Date and time formats are pinned by `FormattingTest`.
-- The "Training settings" title is referenced by the privacy policy, tests, and README.
+- The "Training settings" title was referenced by the privacy policy, tests, and README at the time of this pass (Training Settings was later removed with flight tracking in PR #83).
 
 ## Verification
 
@@ -82,4 +82,4 @@ The Android SDK couldn't be downloaded in the environment that made these change
 
 ## Follow-up
 
-There is no `PRODUCT.md` describing the product's users and tone. Running `/impeccable init` creates one, which future design passes read before making changes.
+At the time of this pass there was no `PRODUCT.md` describing the product's users and tone. A root `PRODUCT.md` has since been added (and the vendored Impeccable skill/binary was later removed from the repository).

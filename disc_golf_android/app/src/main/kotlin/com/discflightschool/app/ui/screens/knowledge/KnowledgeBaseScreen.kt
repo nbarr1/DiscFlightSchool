@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,24 +15,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.readableWidth
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
@@ -41,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +57,7 @@ import com.discflightschool.app.ui.components.LoadingState
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.core.model.KBArticle
 import com.discflightschool.core.model.KBCategory
+import kotlinx.coroutines.launch
 
 /** Icons the bundled content refers to by name. */
 internal fun categoryIcon(name: String): ImageVector = when (name) {
@@ -64,7 +65,7 @@ internal fun categoryIcon(name: String): ImageVector = when (name) {
     "album" -> Icons.Default.Album
     "map" -> Icons.Default.Map
     "psychology" -> Icons.Default.Psychology
-    else -> Icons.Default.Article
+    else -> Icons.AutoMirrored.Filled.Article
 }
 
 /** The library's front page: one tip, a search entry, and the categories. */
@@ -76,7 +77,9 @@ fun KnowledgeBaseScreen(
 ) {
     val container = LocalAppContainer.current
     val repository = container.knowledgeBaseRepository
+    val scope = rememberCoroutineScope()
     val isLoaded by repository.isLoaded.collectAsStateWithLifecycle()
+    val loadError by repository.loadError.collectAsStateWithLifecycle()
     var randomTip by remember { mutableStateOf<KBArticle?>(null) }
 
     LaunchedEffect(Unit) {
@@ -86,7 +89,29 @@ fun KnowledgeBaseScreen(
 
     Scaffold(topBar = { AppTopBar(title = "Knowledge base", onBack = onBack) }) { padding ->
         if (!isLoaded) {
-            LoadingState("Loading the research library...", Modifier.padding(padding))
+            val error = loadError
+            if (error != null) {
+                EmptyState(
+                    icon = Icons.AutoMirrored.Filled.Article,
+                    title = "Couldn't load library",
+                    message = error,
+                    modifier = Modifier.padding(padding),
+                    action = {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    repository.load()
+                                    randomTip = repository.randomTip()
+                                }
+                            },
+                        ) {
+                            Text("Retry")
+                        }
+                    },
+                )
+            } else {
+                LoadingState("Loading the research library...", Modifier.padding(padding))
+            }
             return@Scaffold
         }
 
@@ -113,20 +138,26 @@ fun KnowledgeBaseScreen(
             Spacer(Modifier.height(20.dp))
 
             val categories = repository.categories
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.heightIn(max = 1000.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(categories.size, key = { categories[it].id }) { index ->
-                    val category = categories[index]
-                    CategoryCard(
-                        category = category,
-                        articleCount = repository.articleCount(category.id),
-                        studyCount = repository.studyCount(category.id),
-                        onClick = { onOpenCategory(category.id) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                categories.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        rowItems.forEach { category ->
+                            Box(Modifier.weight(1f)) {
+                                CategoryCard(
+                                    category = category,
+                                    articleCount = repository.articleCount(category.id),
+                                    studyCount = repository.studyCount(category.id),
+                                    onClick = { onOpenCategory(category.id) },
+                                )
+                            }
+                        }
+                        if (rowItems.size == 1) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
             }
 

@@ -1,7 +1,6 @@
 package com.discflightschool.app.ui.screens.formcoach
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,19 +12,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.RangeSliderState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,23 +34,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AppTopBar
-import com.discflightschool.app.ui.components.VideoWithControls
 import com.discflightschool.app.ui.components.LoadingState
+import com.discflightschool.app.ui.components.VideoWithControls
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.app.video.FrameExtractor
+import com.discflightschool.app.video.PlaybackErrorOverlay
 import com.discflightschool.app.video.VideoSurface
 import com.discflightschool.app.video.rememberPlaybackState
 import com.discflightschool.app.video.rememberVideoPlayer
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
@@ -71,7 +72,7 @@ fun VideoTrimScreen(
     confirmIcon: ImageVector = Icons.Default.Flag,
     /** What comes after the trim, under the slider; given the frame count. */
     nextStepHint: (frameCount: Int) -> String = {
-        "$it frames · next, mark the four key throw phases"
+        "$it frames · next, mark the five key throw phases"
     },
     onBack: () -> Unit,
     onConfirm: (startMs: Long, endMs: Long, frameCount: Int) -> Unit,
@@ -97,9 +98,9 @@ fun VideoTrimScreen(
     }
 
     // Preview plays only the selection, then stops at its end.
-    LaunchedEffect(playback.positionMs, previewEndMs) {
+    LaunchedEffect(playback.positionMs, playback.isPlaying, previewEndMs) {
         val end = previewEndMs ?: return@LaunchedEffect
-        if (playback.positionMs >= end) {
+        if (playback.isPlaying && playback.positionMs >= end) {
             player.pause()
             previewEndMs = null
         }
@@ -129,11 +130,24 @@ fun VideoTrimScreen(
         }
 
         val startMs = range.start.toLong()
-        val endMs = range.endInclusive.toLong()
+        val endMs = range.endInclusive.toLong().coerceAtMost(startMs + MAX_RANGE_MS)
         val frameCount = frameCountFor(startMs, endMs)
         // A zero-length range is reachable by dragging the thumbs together, and
         // nothing downstream can analyse or track it.
         val tooShort = endMs - startMs < MIN_RANGE_MS
+        val atMaxCap = durationMs > MAX_RANGE_MS && (endMs - startMs) >= MAX_RANGE_MS
+
+        fun nudgeStart(deltaMs: Long) {
+            val nextStart = (range.start + deltaMs).coerceIn(0f, range.endInclusive)
+            range = clampTrimRange(range, nextStart..range.endInclusive, durationMs)
+            player.seekTo(range.start.toLong())
+        }
+
+        fun nudgeEnd(deltaMs: Long) {
+            val nextEnd = (range.endInclusive + deltaMs).coerceIn(range.start, durationMs)
+            range = clampTrimRange(range, range.start..nextEnd, durationMs)
+            player.seekTo(range.endInclusive.toLong())
+        }
 
         VideoWithControls(
             modifier = Modifier
@@ -145,6 +159,7 @@ fun VideoTrimScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     VideoSurface(player, Modifier.fillMaxSize())
+                    playback.errorMessage?.let { PlaybackErrorOverlay(it) }
                 }
             },
             controls = {
@@ -160,6 +175,7 @@ fun VideoTrimScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
                             onClick = { player.seekTo(startMs) },
@@ -182,18 +198,80 @@ fun VideoTrimScreen(
                         }
                     }
 
+                    val rangeSliderState = remember(durationMs) {
+                        RangeSliderState(range.start, range.endInclusive, 0, 0f..durationMs)
+                    }
+                    LaunchedEffect(range, rangeSliderState) {
+                        if (rangeSliderState.startValue != range.start) {
+                            rangeSliderState.startValue = range.start
+                        }
+                        if (rangeSliderState.endValue != range.endInclusive) {
+                            rangeSliderState.endValue = range.endInclusive
+                        }
+                    }
+
                     RangeSlider(
-                        value = range,
-                        onValueChange = { range = it },
+                        state = rangeSliderState,
+                        onValueChange = { candidate ->
+                            val clamped = clampTrimRange(range, candidate, durationMs)
+                            range = clamped
+                            rangeSliderState.startValue = clamped.start
+                            rangeSliderState.endValue = clamped.endInclusive
+                        },
                         onValueChangeFinished = { player.seekTo(range.start.toLong()) },
-                        valueRange = 0f..durationMs,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Trim range from ${seconds(startMs)} to " +
+                                "${seconds(endMs)}, length ${seconds(endMs - startMs)}"
+                        },
                     )
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row {
+                            TextButton(
+                                onClick = { nudgeStart(-NUDGE_STEP_MS) },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move start back 0.5 seconds"
+                                },
+                            ) {
+                                Text("-0.5s")
+                            }
+                            TextButton(
+                                onClick = { nudgeStart(NUDGE_STEP_MS) },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move start forward 0.5 seconds"
+                                },
+                            ) {
+                                Text("+0.5s")
+                            }
+                        }
+                        Row {
+                            TextButton(
+                                onClick = { nudgeEnd(-NUDGE_STEP_MS) },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move end back 0.5 seconds"
+                                },
+                            ) {
+                                Text("-0.5s")
+                            }
+                            TextButton(
+                                onClick = { nudgeEnd(NUDGE_STEP_MS) },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Move end forward 0.5 seconds"
+                                },
+                            ) {
+                                Text("+0.5s")
+                            }
+                        }
+                    }
+
                     Text(
-                        if (tooShort) {
-                            "Drag the handles apart to select at least half a second."
-                        } else {
-                            nextStepHint(frameCount)
+                        when {
+                            tooShort -> "Drag the handles apart to select at least half a second."
+                            atMaxCap -> "${nextStepHint(frameCount)} (15s max)"
+                            else -> nextStepHint(frameCount)
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = if (tooShort) AppColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -241,6 +319,36 @@ internal fun frameCountFor(startMs: Long, endMs: Long): Int =
         .toInt()
         .coerceIn(1, 300)
 
+/**
+ * Clamp a trim selection into `0f..durationMs` while enforcing at most
+ * [maxSpanMs] (15 seconds / 300 pose frames) by sliding the opposite handle
+ * when the user drags either thumb past the cap.
+ */
+internal fun clampTrimRange(
+    previous: ClosedFloatingPointRange<Float>,
+    candidate: ClosedFloatingPointRange<Float>,
+    durationMs: Float,
+    maxSpanMs: Float = MAX_RANGE_MS.toFloat(),
+): ClosedFloatingPointRange<Float> {
+    val safeDuration = durationMs.coerceAtLeast(0f)
+    var start = candidate.start.coerceIn(0f, safeDuration)
+    var end = candidate.endInclusive.coerceIn(start, safeDuration)
+    if (end - start <= maxSpanMs) return start..end
+
+    val startMovedMore = abs(start - previous.start) > abs(end - previous.endInclusive)
+    if (startMovedMore) {
+        end = (start + maxSpanMs).coerceAtMost(safeDuration)
+    } else {
+        start = (end - maxSpanMs).coerceAtLeast(0f)
+    }
+    return start..end
+}
+
 private const val DEFAULT_RANGE_MS = 6000f
 
 private const val MIN_RANGE_MS = 500L
+
+/** Maximum trim selection supported by the 300-frame pose cap (`300 * 50ms`). */
+internal const val MAX_RANGE_MS = 15_000L
+
+internal const val NUDGE_STEP_MS = 500L

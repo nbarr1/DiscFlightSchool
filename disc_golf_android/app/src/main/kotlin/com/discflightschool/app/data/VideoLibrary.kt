@@ -1,16 +1,19 @@
 package com.discflightschool.app.data
 
-import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.util.Log
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,26 +28,79 @@ import kotlinx.coroutines.withContext
  * moment the process restarts — mid-analysis, that reads as a corrupt video
  * rather than as a lost permission.
  */
-class VideoLibrary(private val context: Context) {
+class VideoLibrary private constructor(
+    private val context: Context?,
+    private val videosDirProvider: () -> File,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    constructor(context: Context) : this(
+        context = context.applicationContext,
+        videosDirProvider = { File(context.applicationContext.filesDir, "videos") },
+    )
 
-    private val videosDir: File = File(context.filesDir, "videos").apply { mkdirs() }
+    /** Pure-JVM constructor for unit tests using a real temporary directory. */
+    internal constructor(
+        videosDirectory: File,
+        io: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(
+        context = null,
+        videosDirProvider = { videosDirectory },
+        io = io,
+    )
+
+    private val videosDir: File by lazy { videosDirProvider() }
+
+    private fun ensureVideosDir(): File = videosDir.apply { mkdirs() }
 
     private val _currentVideoPath = MutableStateFlow<String?>(null)
     val currentVideoPath: StateFlow<String?> = _currentVideoPath.asStateFlow()
 
-    private val _recentVideos = MutableStateFlow<List<String>>(emptyList())
-    val recentVideos: StateFlow<List<String>> = _recentVideos.asStateFlow()
-
     /** Copy [uri] into app storage and make it the current video. */
-    suspend fun importVideo(uri: Uri): String? = withContext(Dispatchers.IO) {
-        val destination = File(videosDir, "throw_${System.currentTimeMillis()}.mp4")
-        val copied = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                destination.outputStream().use { output -> input.copyTo(output) }
-            } ?: return@runCatching false
-            true
-        }.getOrElse {
-            Log.w(TAG, "Could not import the selected video", it)
+    suspend fun importVideo(uri: Uri): String? = withContext(io) {
+        currentCoroutineContext().ensureActive()
+        val appContext = context ?: return@withContext null
+        val dir = ensureVideosDir()
+
+        val sourceBytes = try {
+            appContext.contentResolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+                descriptor.length.takeIf { it > 0L }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+
+        if (!hasEnoughSpaceForImport(availableSpaceBytes(appContext, dir), sourceBytes)) {
+            Log.w(TAG, "Insufficient storage to import selected video")
+            return@withContext null
+        }
+
+        val destination = File(dir, "throw_${System.currentTimeMillis()}.mp4")
+        val copied = try {
+            currentCoroutineContext().ensureActive()
+            val input = appContext.contentResolver.openInputStream(uri)
+            if (input == null) {
+                false
+            } else {
+                input.use { stream ->
+                    destination.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = stream.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                        }
+                    }
+                }
+                true
+            }
+        } catch (e: CancellationException) {
+            destination.delete()
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not import the selected video", e)
             false
         }
 
@@ -59,14 +115,14 @@ class VideoLibrary(private val context: Context) {
 
     /** A destination for a clip the camera is about to record. */
     fun newCaptureTarget(): Pair<File, Uri> {
-        val file = File(videosDir, "capture_${System.currentTimeMillis()}.mp4")
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val appContext = checkNotNull(context) { "VideoLibrary requires an Android Context for capture" }
+        val file = File(ensureVideosDir(), "capture_${System.currentTimeMillis()}.mp4")
+        val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", file)
         return file to uri
     }
 
     fun setCurrentVideo(path: String) {
         _currentVideoPath.value = path
-        addToRecent(path)
     }
 
     fun clearCurrentVideo() {
@@ -74,109 +130,102 @@ class VideoLibrary(private val context: Context) {
     }
 
     /** Every clip in app storage, newest first. */
-    fun storedVideos(): List<File> = videosDir
-        .listFiles { file -> file.isFile && isValidVideoFile(file.name) }
-        ?.sortedByDescending { it.lastModified() }
-        ?: emptyList()
-
-    fun removeFromRecent(path: String) {
-        _recentVideos.value = _recentVideos.value.filterNot { it == path }
+    fun storedVideos(): List<File> {
+        val dir = videosDir
+        if (!dir.isDirectory) return emptyList()
+        return dir
+            .listFiles { file -> file.isFile && isValidVideoFile(file.name) }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
     }
 
-    fun videoExists(path: String): Boolean = runCatching { File(path).exists() }.getOrDefault(false)
+    /** Count and total size in bytes of all stored video clips. */
+    suspend fun storedVideoCountAndBytes(): Pair<Int, Long> = withContext(io) {
+        val files = storedVideos()
+        val totalBytes = files.sumOf { it.length().coerceAtLeast(0L) }
+        files.size to totalBytes
+    }
 
-    /** The size of a clip in megabytes, or null when it cannot be read. */
-    fun videoSizeMb(path: String): Double? = runCatching {
-        val file = File(path)
-        if (file.exists()) file.length() / (1024.0 * 1024.0) else null
-    }.getOrNull()
-
+    /** Delete a stored clip strictly inside the app's video storage directory. */
     fun deleteVideo(path: String): Boolean = runCatching {
+        val dir = videosDir
         val file = File(path)
-        if (!file.exists()) return@runCatching false
+        if (!file.isFile) return@runCatching false
+
+        val baseCanonical = dir.canonicalFile.path
+        val prefix = if (baseCanonical.endsWith(File.separator)) {
+            baseCanonical
+        } else {
+            baseCanonical + File.separator
+        }
+        val targetCanonical = file.canonicalFile.path
+        if (!targetCanonical.startsWith(prefix)) {
+            Log.w(TAG, "Refused to delete file outside app video storage")
+            return@runCatching false
+        }
+
         val deleted = file.delete()
         if (deleted) {
-            removeFromRecent(path)
-            if (_currentVideoPath.value == path) _currentVideoPath.value = null
+            val current = _currentVideoPath.value
+            if (current != null && (current == path || runCatching {
+                    File(current).canonicalFile.path == targetCanonical
+                }.getOrDefault(false))
+            ) {
+                _currentVideoPath.value = null
+            }
         }
         deleted
     }.getOrDefault(false)
 
-    fun isValidVideoFile(path: String): Boolean =
-        VIDEO_EXTENSIONS.any { path.lowercase().endsWith(it) }
-
-    /**
-     * Copy [file] into the device's shared Movies collection, so it survives
-     * uninstalling the app and shows up in the gallery.
-     */
-    suspend fun saveToGallery(file: File, album: String = "Disc Flight School"): Boolean =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(
-                            MediaStore.Video.Media.RELATIVE_PATH,
-                            "${Environment.DIRECTORY_MOVIES}/$album",
-                        )
-                        put(MediaStore.Video.Media.IS_PENDING, 1)
-                    }
-                }
-
-                val resolver = context.contentResolver
-                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                } else {
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                }
-
-                val uri = resolver.insert(collection, values) ?: return@runCatching false
-                // Removed again on any failure below, so a partial copy never
-                // lingers in the user's gallery as a broken entry.
-                val copied = runCatching {
-                    resolver.openOutputStream(uri)?.use { output ->
-                        file.inputStream().use { input -> input.copyTo(output) }
-                    } != null
-                }.getOrElse {
-                    Log.w(TAG, "Could not copy ${file.name} into the gallery", it)
-                    false
-                }
-                if (!copied) {
-                    runCatching { resolver.delete(uri, null, null) }
-                    return@runCatching false
-                }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                }
-                true
-            }.getOrElse {
-                Log.w(TAG, "Could not save ${file.name} to the gallery", it)
-                false
+    /** Delete every stored video clip inside app storage and return the count removed. */
+    suspend fun deleteAllVideos(): Int = withContext(io) {
+        var deleted = 0
+        for (file in storedVideos()) {
+            if (deleteVideo(file.absolutePath)) {
+                deleted++
             }
         }
+        deleted
+    }
 
-    /** An intent that hands [file] to another app as a content URI. */
-    fun shareIntent(file: File, mimeType: String): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        return Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun isValidVideoFile(path: String): Boolean =
+        VIDEO_EXTENSIONS.any { path.lowercase(Locale.ROOT).endsWith(it) }
+
+    private fun availableSpaceBytes(appContext: Context, dir: File): Long {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val storageManager = appContext.getSystemService(StorageManager::class.java)
+                if (storageManager != null) {
+                    val uuid = storageManager.getUuidForPath(dir)
+                    return storageManager.getAllocatableBytes(uuid)
+                }
+            } catch (_: Exception) {
+                // Fall back to StatFs when StorageManager is unavailable.
+            }
+        }
+        return try {
+            StatFs(dir.path).availableBytes
+        } catch (_: Exception) {
+            0L
         }
     }
 
-    private fun addToRecent(path: String) {
-        _recentVideos.value = (listOf(path) + _recentVideos.value.filterNot { it == path })
-            .take(MAX_RECENT)
-    }
+    internal companion object {
+        private const val TAG = "VideoLibrary"
+        private val VIDEO_EXTENSIONS = listOf(".mp4", ".mov", ".avi", ".mkv", ".m4v")
+        internal const val FREE_SPACE_BUFFER_BYTES = 16L * 1024 * 1024
+        internal const val MIN_FREE_SPACE_BYTES = 50L * 1024 * 1024
 
-    private companion object {
-        const val TAG = "VideoLibrary"
-        const val MAX_RECENT = 10
-        val VIDEO_EXTENSIONS = listOf(".mp4", ".mov", ".avi", ".mkv", ".m4v")
+        internal fun hasEnoughSpaceForImport(
+            usableBytes: Long,
+            estimatedSizeBytes: Long?,
+        ): Boolean {
+            val required = if (estimatedSizeBytes != null && estimatedSizeBytes > 0L) {
+                estimatedSizeBytes + FREE_SPACE_BUFFER_BYTES
+            } else {
+                MIN_FREE_SPACE_BYTES
+            }
+            return usableBytes >= required
+        }
     }
 }

@@ -72,4 +72,36 @@ class KnowledgeSearchTest {
             KnowledgeSearch.tokenize("How far can a disc fly?!"),
         )
     }
+
+    @Test
+    fun `tokenizing and matching split hyphenated, slash-joined, and apostrophe terms`() {
+        assertEquals(listOf("follow", "through"), KnowledgeSearch.tokenize("follow-through"))
+        assertEquals(listOf("lift", "drag"), KnowledgeSearch.tokenize("lift-to-drag"))
+        assertEquals(listOf("mid", "range"), KnowledgeSearch.tokenize("mid-range"))
+        assertEquals(listOf("sub", "900"), KnowledgeSearch.tokenize("sub-900"))
+        assertEquals(listOf("turn", "fade"), KnowledgeSearch.tokenize("turn/fade"))
+        assertEquals(listOf("player"), KnowledgeSearch.tokenize("player's"))
+
+        assertEquals(
+            2,
+            KnowledgeSearch.countMatches(
+                KnowledgeSearch.tokenize("follow-through"),
+                "Maintain balance during your follow-through after release.",
+            ),
+        )
+        assertEquals(
+            2,
+            KnowledgeSearch.countMatches(
+                KnowledgeSearch.tokenize("turn/fade"),
+                "Overstable discs resist turn and have strong fade.",
+            ),
+        )
+        assertEquals(
+            1,
+            KnowledgeSearch.countMatches(
+                KnowledgeSearch.tokenize("player's"),
+                "Every player benefits from smooth timing.",
+            ),
+        )
+    }
 }

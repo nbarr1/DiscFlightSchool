@@ -1,5 +1,7 @@
 package com.discflightschool.core.posture
 
+import com.discflightschool.core.baseline.ProBaselineDatabase
+import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.model.FormFrame
 import kotlin.math.abs
 import kotlin.math.cos
@@ -8,6 +10,15 @@ import kotlin.math.sin
 
 /** The confidence below which an ML Kit landmark is not trusted for an angle. */
 const val LANDMARK_CONFIDENCE_THRESHOLD = 0.5
+
+/** A single angle comparison between a user's phase window and a pro reference. */
+data class PhaseAngleComparison(
+    val angleKey: String,
+    val userAngle: Double,
+    val proAngle: Double,
+) {
+    val difference: Double get() = abs(userAngle - proAngle)
+}
 
 /**
  * The joint-angle maths that does not need a pose detector: physiological
@@ -38,9 +49,10 @@ object PostureMath {
      * clamped 30 would silently corrupt the score. Downstream code must treat a
      * missing key as "not measured".
      */
-    fun clampToPhysiologicalLimits(angles: Map<String, Double>): MutableMap<String, Double> {
+    fun clampToPhysiologicalLimits(angles: Map<String, Double>): Map<String, Double> {
         val result = LinkedHashMap<String, Double>()
         for ((key, value) in angles) {
+            if (!value.isFinite()) continue
             val limits = romLimits[key]
             if (limits == null) {
                 result[key] = value
@@ -55,10 +67,10 @@ object PostureMath {
     }
 
     /**
-     * Swap left and right in angle names, for a left-handed thrower measured
-     * against a right-handed pro baseline.
+     * Swap left and right in angle names (and negate signed `xFactor`), for a
+     * left-handed thrower measured against a right-handed pro baseline.
      */
-    fun mirrorAngles(angles: Map<String, Double>): MutableMap<String, Double> {
+    fun mirrorAngles(angles: Map<String, Double>): Map<String, Double> {
         val result = LinkedHashMap<String, Double>()
         for ((key, value) in angles) {
             val mirrored = when {
@@ -66,22 +78,31 @@ object PostureMath {
                 key.startsWith("left") -> "right" + key.substring(4)
                 else -> key
             }
-            result[mirrored] = value
+            val mirroredValue = if (key == "xFactor") {
+                if (value == 0.0) 0.0 else -value
+            } else {
+                value
+            }
+            result[mirrored] = mirroredValue
         }
         return result
     }
 
     /**
-     * Smooth each angle track across [frames] in place: a median filter to
-     * reject single-frame landmark glitches, then two moving-average passes.
+     * Smooth each angle track across [frames] without mutating the input list:
+     * a 3-frame median filter to reject single-frame landmark glitches, followed
+     * by 9-frame and 7-frame moving-average passes.
      *
-     * Frames where an angle was never measured stay unmeasured — the filters
-     * skip NaN rather than inventing a value for a frame the detector had
-     * nothing to say about.
+     * The cascaded filters skip `NaN` entries inside each window, bridging short
+     * unmeasured gaps (up to ±8 frames) from measured neighbours while leaving
+     * never-measured tracks and long gaps absent.
      */
-    fun smoothFrameAngles(frames: List<FormFrame>) {
-        if (frames.size < 3) return
+    fun smoothFrameAngles(frames: List<FormFrame>): List<FormFrame> {
+        if (frames.size < 3) return frames
         val angleNames = frames.flatMap { it.angles.keys }.toSet()
+        if (angleNames.isEmpty()) return frames
+
+        val updatedAngles = frames.map { LinkedHashMap(it.angles) }
         for (name in angleNames) {
             var data = frames.map { it.angles[name] ?: Double.NaN }
             data = sparseMedianFilter(data, 3)
@@ -89,27 +110,40 @@ object PostureMath {
             data = sparseMovingAverage(data, 7)
             for (i in frames.indices) {
                 if (!data[i].isNaN()) {
-                    frames[i].angles[name] = data[i]
+                    updatedAngles[i][name] = data[i]
                 }
             }
         }
+        return frames.mapIndexed { i, frame -> frame.withAngles(updatedAngles[i]) }
     }
 
-    /** Smooth landmark positions across [frames] in place. */
-    fun smoothKeyPoints(frames: List<FormFrame>) {
-        if (frames.size < 3) return
+    /**
+     * Smooth landmark positions across [frames] without mutating the input list.
+     * Only landmarks already present on a frame are smoothed; missing keys are
+     * never invented.
+     */
+    fun smoothKeyPoints(frames: List<FormFrame>): List<FormFrame> {
+        if (frames.size < 3) return frames
         val pointNames = frames.flatMap { it.keyPoints.keys }.toSet()
+        if (pointNames.isEmpty()) return frames
+
+        val updates = List(frames.size) { LinkedHashMap<String, Vec2>() }
         for (name in pointNames) {
             val xData = frames.map { it.keyPoints[name]?.x ?: Double.NaN }
             val yData = frames.map { it.keyPoints[name]?.y ?: Double.NaN }
             val smoothedX = sparseMovingAverage(xData, 5)
             val smoothedY = sparseMovingAverage(yData, 5)
             for (i in frames.indices) {
-                if (frames[i].keyPoints.containsKey(name) && !smoothedX[i].isNaN()) {
-                    frames[i].keyPoints[name] =
-                        com.discflightschool.core.geometry.Vec2(smoothedX[i], smoothedY[i])
+                if (frames[i].keyPoints.containsKey(name) &&
+                    !smoothedX[i].isNaN() &&
+                    !smoothedY[i].isNaN()
+                ) {
+                    updates[i][name] = Vec2(smoothedX[i], smoothedY[i])
                 }
             }
+        }
+        return frames.mapIndexed { i, frame ->
+            if (updates[i].isEmpty()) frame else frame.withKeyPoints(updates[i])
         }
     }
 
@@ -194,14 +228,30 @@ object PostureMath {
             val proAngles = phaseAngles[nearest.second] ?: continue
 
             for ((key, value) in frames[i].angles) {
+                if (!value.isFinite()) continue
                 val proAngle = proAngles[key] ?: continue
-                val diff = abs(value - proAngle)
+                if (!proAngle.isFinite()) continue
+                val diff = abs(ProBaselineDatabase.comparableAngle(key, value) - proAngle)
                 totalScore += (100 - diff * 2.0).coerceIn(0.0, 100.0)
                 count++
             }
         }
 
         return if (count > 0) totalScore / count else 0.0
+    }
+
+    /**
+     * Compare a user's angles at one phase against a pro reference, normalizing
+     * signed `xFactor` through [ProBaselineDatabase.comparableAngle].
+     */
+    fun comparePhaseAngles(
+        userAngles: Map<String, Double>,
+        proAngles: Map<String, Double>,
+    ): List<PhaseAngleComparison> = proAngles.mapNotNull { (angleKey, proAngle) ->
+        val raw = userAngles[angleKey] ?: return@mapNotNull null
+        if (!raw.isFinite() || !proAngle.isFinite()) return@mapNotNull null
+        val normalized = ProBaselineDatabase.comparableAngle(angleKey, raw)
+        PhaseAngleComparison(angleKey = angleKey, userAngle = normalized, proAngle = proAngle)
     }
 
     /**
@@ -248,6 +298,7 @@ object PostureMath {
         val counts = LinkedHashMap<String, Int>()
         for (frame in frames) {
             for ((key, value) in frame.angles) {
+                if (!value.isFinite()) continue
                 sums[key] = (sums[key] ?: 0.0) + value
                 counts[key] = (counts[key] ?: 0) + 1
             }
@@ -280,13 +331,13 @@ object PostureMath {
         }
 
     /** Synthesized angles used only when analysis could not run. */
-    fun mockAngles(progress: Double): MutableMap<String, Double> = mutableMapOf(
+    fun mockAngles(progress: Double): Map<String, Double> = mapOf(
         "rightElbowAngle" to 140 - sin(progress * Math.PI) * 50,
         "leftElbowAngle" to 140 + sin(progress * Math.PI) * 20,
         "rightShoulderAngle" to 90 + cos(progress * Math.PI * 2) * 60,
         "leftShoulderAngle" to 100 + sin(progress * Math.PI) * 30,
         "rightKneeAngle" to 160 + sin(progress * Math.PI * 2) * 20,
         "leftKneeAngle" to 160 - sin(progress * Math.PI * 2) * 15,
-        "spineAngle" to 85 + sin(progress * Math.PI) * 10,
+        "spineAngle" to 85 - sin(progress * Math.PI) * 10,
     )
 }

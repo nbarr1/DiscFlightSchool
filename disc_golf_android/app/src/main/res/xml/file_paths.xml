@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <files-path name="app_files" path="." />
-    <cache-path name="app_cache" path="." />
-    <external-files-path name="external_files" path="." />
+    <files-path name="videos" path="videos/" />
+    <cache-path name="videos_cache" path="videos/" />
 </paths>

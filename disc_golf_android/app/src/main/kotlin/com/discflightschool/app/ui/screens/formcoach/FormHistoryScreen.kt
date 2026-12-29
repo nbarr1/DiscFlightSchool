@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +54,7 @@ import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AppTopBar
 import com.discflightschool.app.ui.components.EmptyState
+import com.discflightschool.app.ui.components.readableWidth
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.core.data.FormHistoryRepository
 import com.discflightschool.core.model.FormSessionRecord
@@ -64,6 +67,13 @@ fun FormHistoryScreen(onBack: () -> Unit) {
     val repository = container.formHistoryRepository
     val sessions by repository.sessions.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
+
+    val backhandScores = remember(sessions) {
+        FormHistoryRepository.trendOf(sessions, ThrowTypes.BACKHAND, n = 10).mapNotNull { it.score }
+    }
+    val forehandScores = remember(sessions) {
+        FormHistoryRepository.trendOf(sessions, ThrowTypes.FOREHAND, n = 10).mapNotNull { it.score }
+    }
 
     Scaffold(
         topBar = {
@@ -86,20 +96,42 @@ fun FormHistoryScreen(onBack: () -> Unit) {
             return@Scaffold
         }
 
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            TrendSection(repository, ThrowTypes.BACKHAND, "Backhand")
-            TrendSection(repository, ThrowTypes.FOREHAND, "Forehand")
-            HorizontalDivider()
+            if (backhandScores.isNotEmpty()) {
+                item(key = "trend_backhand") {
+                    TrendSection(
+                        scores = backhandScores,
+                        label = "Backhand",
+                        modifier = Modifier.readableWidth(),
+                    )
+                }
+            }
+            if (forehandScores.isNotEmpty()) {
+                item(key = "trend_forehand") {
+                    TrendSection(
+                        scores = forehandScores,
+                        label = "Forehand",
+                        modifier = Modifier.readableWidth(),
+                    )
+                }
+            }
+            if (backhandScores.isNotEmpty() || forehandScores.isNotEmpty()) {
+                item(key = "trend_divider") {
+                    HorizontalDivider(Modifier.readableWidth())
+                }
+            }
 
-            LazyColumn(
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(sessions, key = { it.id }) { session -> SessionCard(session) }
+            items(sessions, key = { it.id }) { session ->
+                SessionCard(
+                    session = session,
+                    modifier = Modifier.readableWidth(),
+                )
             }
         }
     }
@@ -128,14 +160,13 @@ fun FormHistoryScreen(onBack: () -> Unit) {
 
 @Composable
 private fun TrendSection(
-    repository: FormHistoryRepository,
-    throwType: String,
+    scores: List<Double>,
     label: String,
+    modifier: Modifier = Modifier,
 ) {
-    val trend = repository.trend(throwType, n = 10)
-    if (trend.isEmpty()) return
+    if (scores.isEmpty()) return
 
-    Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp)) {
+    Column(modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
         Text(
             "$label trend",
             fontWeight = FontWeight.Bold,
@@ -144,7 +175,7 @@ private fun TrendSection(
         )
         Spacer(Modifier.height(6.dp))
         TrendChart(
-            scores = trend.map { it.score },
+            scores = scores,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp),
@@ -154,18 +185,18 @@ private fun TrendSection(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                "${trend.size} sessions",
+                if (scores.size == 1) "1 session" else "${scores.size} sessions",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "Latest: ${Formatting.decimal(trend.last().score)}",
+                "Latest: ${Formatting.decimal(scores.last())}",
                 style = MaterialTheme.typography.labelSmall,
-                color = Formatting.scoreColor(trend.last().score),
+                color = Formatting.scoreColor(scores.last()),
                 fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -184,20 +215,41 @@ private fun Modifier.squareAtLeast(min: Dp): Modifier = layout { measurable, con
 /** Scores over time, plotted against the full 0-100 range. */
 @Composable
 private fun TrendChart(scores: List<Double>, modifier: Modifier = Modifier) {
-    val description = if (scores.isEmpty()) {
-        "No scores yet"
-    } else {
-        "Score trend over ${scores.size} sessions, from ${Formatting.decimal(scores.first())} " +
+    val description = when (scores.size) {
+        0 -> "No scores yet"
+        1 -> "1 scored session: ${Formatting.decimal(scores.first())}"
+        else -> "Score trend over ${scores.size} sessions, from ${Formatting.decimal(scores.first())} " +
             "to ${Formatting.decimal(scores.last())}"
     }
+    val line = remember { Path() }
+    val fill = remember { Path() }
+
     Canvas(modifier.semantics { contentDescription = description }) {
-        if (scores.size < 2) return@Canvas
+        if (scores.isEmpty() || size.width <= 0f || size.height <= 0f) return@Canvas
+
+        fun yFor(score: Double): Float {
+            val clamped = score.coerceIn(0.0, 100.0)
+            return size.height - (clamped / 100.0).toFloat() * size.height
+        }
+
+        if (scores.size == 1) {
+            val center = Offset(size.width / 2f, yFor(scores.first()))
+            drawCircle(
+                color = AppColors.FlightTracker.copy(alpha = 0.2f),
+                radius = 8.dp.toPx(),
+                center = center,
+            )
+            drawCircle(
+                color = AppColors.FlightTracker,
+                radius = 4.dp.toPx(),
+                center = center,
+            )
+            return@Canvas
+        }
+
         val stepX = size.width / (scores.size - 1)
-
-        fun yFor(score: Double) = size.height - (score / 100.0).toFloat() * size.height
-
-        val line = Path()
-        val fill = Path()
+        line.reset()
+        fill.reset()
         scores.forEachIndexed { index, score ->
             val x = index * stepX
             val y = yFor(score)
@@ -226,14 +278,20 @@ private fun TrendChart(scores: List<Double>, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SessionCard(session: FormSessionRecord) {
-    val color = Formatting.scoreColor(session.score)
+private fun SessionCard(
+    session: FormSessionRecord,
+    modifier: Modifier = Modifier,
+) {
+    val score = session.score
+    val color = score?.let(Formatting::scoreColor)
+        ?: MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -247,13 +305,13 @@ private fun SessionCard(session: FormSessionRecord) {
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "${session.score.toInt()}",
+                        score?.toInt()?.toString() ?: "—",
                         fontWeight = FontWeight.Bold,
                         color = color,
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        scoreLabelShort(session.score),
+                        score?.let(::scoreLabelShort) ?: "Unscored",
                         style = MaterialTheme.typography.labelSmall,
                         color = color,
                     )
@@ -267,14 +325,22 @@ private fun SessionCard(session: FormSessionRecord) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(4.dp))
-                Row {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Chip(
                         if (session.throwType == ThrowTypes.BACKHAND) "Backhand" else "Forehand",
                         AppColors.FormCoach,
                     )
                     session.proPlayer?.let {
-                        Spacer(Modifier.width(6.dp))
                         Chip("vs $it", AppColors.Accent)
+                    }
+                    session.distanceFeet?.takeIf { it.isFinite() && it > 0.0 }?.let { feet ->
+                        Chip(
+                            "${PostureAnalysisController.formatDistanceInput(feet)} ft",
+                            AppColors.FlightTracker,
+                        )
                     }
                 }
                 Spacer(Modifier.height(4.dp))

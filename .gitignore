@@ -1,10 +1,22 @@
 # Root ignores only — do not duplicate rules that already live in
 # disc_golf_android/.gitignore, so there is one owner per rule.
 
-# Build output (Flutter, Gradle)
+# Build output (Gradle / Kotlin)
 build/
 **/build/
 .gradle/
+.kotlin/
+*.apk
+*.aab
+*.hprof
+
+# Signing material (supplementing *.jks / *.keystore in disc_golf_android/.gitignore)
+*.p12
+*.pem
+
+# Local AI agent / tooling state
+.claude/
+.agents/
 
 # Node — this repo has no JavaScript source. These directories only ever
 # appear by accident; a stray empty pnpm lockfile was previously committed.
@@ -12,14 +24,6 @@ node_modules/
 package-lock.json
 pnpm-lock.yaml
 yarn.lock
-
-# Python (scripts only)
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-*.egg-info/
 
 # Local environment
 .env

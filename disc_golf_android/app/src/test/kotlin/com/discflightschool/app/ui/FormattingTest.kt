@@ -40,6 +40,7 @@ class FormattingTest {
     fun `clock truncates rather than rounds up`() {
         // Rounding would show 1:00 while the scrubber still sits on 59.9s.
         assertEquals("0:59", Formatting.clock(59_999))
+        assertEquals("0:00", Formatting.clock(-5_000))
     }
 
     @Test
@@ -54,22 +55,23 @@ class FormattingTest {
 
     @Test
     fun `relative date names today and yesterday`() {
-        val today = LocalDate.now(utc)
+        val today = LocalDate.of(2026, 6, 15)
         val thisAfternoon = LocalDateTime.of(today, LocalTime.of(14, 32))
             .atZone(utc)
             .toInstant()
-        assertEquals("Today 14:32", Formatting.relativeDate(thisAfternoon, utc))
+        assertEquals("Today 14:32", Formatting.relativeDate(thisAfternoon, utc, today))
 
         val yesterday = LocalDateTime.of(today.minusDays(1), LocalTime.NOON)
             .atZone(utc)
             .toInstant()
-        assertEquals("Yesterday", Formatting.relativeDate(yesterday, utc))
+        assertEquals("Yesterday", Formatting.relativeDate(yesterday, utc, today))
     }
 
     @Test
     fun `relative date falls back to a plain date`() {
+        val today = LocalDate.of(2026, 6, 15)
         val older = LocalDateTime.of(2024, 3, 7, 9, 15).atZone(utc).toInstant()
-        assertEquals("3/7/2024", Formatting.relativeDate(older, utc))
+        assertEquals("3/7/2024", Formatting.relativeDate(older, utc, today))
     }
 
     @Test

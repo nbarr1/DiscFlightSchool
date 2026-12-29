@@ -3,13 +3,15 @@ package com.discflightschool.core.model
 import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.util.DateTimes
 import java.time.Instant
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
-import kotlinx.serialization.json.int
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -22,8 +24,8 @@ import kotlinx.serialization.json.jsonPrimitive
 data class FormFrame(
     /** Offset from the start of the analysed range, in milliseconds. */
     val timestampMs: Long,
-    val angles: MutableMap<String, Double> = mutableMapOf(),
-    val keyPoints: MutableMap<String, Vec2> = mutableMapOf(),
+    val angles: Map<String, Double> = emptyMap(),
+    val keyPoints: Map<String, Vec2> = emptyMap(),
     /**
      * Z-depth per landmark from ML Kit (relative, same scale as x).
      * Positive means in front of the camera. Empty for manually corrected frames.
@@ -37,16 +39,23 @@ data class FormFrame(
     val imageWidth: Double? = null,
     val imageHeight: Double? = null,
 ) {
+    fun withKeyPoint(key: String, point: Vec2): FormFrame =
+        copy(keyPoints = keyPoints + (key to point))
+
+    fun withKeyPoints(updates: Map<String, Vec2>): FormFrame =
+        copy(keyPoints = keyPoints + updates)
+
+    fun withAngles(newAngles: Map<String, Double>): FormFrame =
+        copy(angles = newAngles.toMap())
+
     /**
-     * A frame whose mutable maps are its own.
-     *
-     * `data class` copy() would share the same `angles` and `keyPoints`
-     * instances, so an editor working on the copy would still write through to
-     * the original.
+     * Returns an isolated snapshot with defensive copies of all four maps.
      */
     fun deepCopy(): FormFrame = copy(
-        angles = angles.toMutableMap(),
-        keyPoints = keyPoints.toMutableMap(),
+        angles = angles.toMap(),
+        keyPoints = keyPoints.toMap(),
+        landmarkZ = landmarkZ.toMap(),
+        landmarkConf = landmarkConf.toMap(),
     )
 
     fun toJson(): JsonObject = buildJsonObject {
@@ -75,34 +84,42 @@ data class FormFrame(
 
     companion object {
         fun fromJson(json: JsonObject): FormFrame {
-            val angles = json["angles"]?.jsonObject
-                ?.mapValues { it.value.jsonPrimitive.double }
-                ?.toMutableMap()
-                ?: mutableMapOf()
+            val angles = parseFiniteDoubleMap(json["angles"])
 
-            val keyPoints = json["keyPoints"]?.jsonObject
-                ?.mapValues { (_, value) ->
-                    val point = value.jsonObject
-                    Vec2(
-                        point.getValue("dx").jsonPrimitive.double,
-                        point.getValue("dy").jsonPrimitive.double,
-                    )
+            val keyPoints = (json["keyPoints"] as? JsonObject)
+                ?.entries
+                ?.mapNotNull { (key, value) ->
+                    val point = value as? JsonObject ?: return@mapNotNull null
+                    val x = (point["dx"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+                        ?: return@mapNotNull null
+                    val y = (point["dy"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+                        ?: return@mapNotNull null
+                    key to Vec2(x, y)
                 }
-                ?.toMutableMap()
-                ?: mutableMapOf()
+                ?.toMap()
+                ?: emptyMap()
 
             return FormFrame(
                 timestampMs = json.getValue("timestamp").jsonPrimitive.long(),
                 angles = angles,
                 keyPoints = keyPoints,
-                landmarkZ = json["landmarkZ"]?.jsonObject
-                    ?.mapValues { it.value.jsonPrimitive.double } ?: emptyMap(),
-                landmarkConf = json["landmarkConf"]?.jsonObject
-                    ?.mapValues { it.value.jsonPrimitive.double } ?: emptyMap(),
-                imageWidth = json["imageWidth"]?.jsonPrimitive?.double,
-                imageHeight = json["imageHeight"]?.jsonPrimitive?.double,
+                landmarkZ = parseFiniteDoubleMap(json["landmarkZ"]),
+                landmarkConf = parseFiniteDoubleMap(json["landmarkConf"]),
+                imageWidth = (json["imageWidth"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() },
+                imageHeight = (json["imageHeight"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() },
             )
         }
+
+        private fun parseFiniteDoubleMap(element: JsonElement?): Map<String, Double> =
+            (element as? JsonObject)
+                ?.entries
+                ?.mapNotNull { (key, value) ->
+                    val parsed = (value as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+                        ?: return@mapNotNull null
+                    key to parsed
+                }
+                ?.toMap()
+                ?: emptyMap()
 
         private fun JsonPrimitive.long(): Long = content.toDouble().toLong()
     }
@@ -116,25 +133,25 @@ data class FormAnalysis(
     val frames: List<FormFrame>,
     val score: Double,
     /** True when pose detection failed and mock data was substituted. */
-    var isMock: Boolean = false,
+    val isMock: Boolean = false,
     /**
      * Why the analysis fell back to mock data, when it did. Null means either a
      * real analysis, or a fallback because no pose was found in any frame (as
      * opposed to the analysis throwing).
      */
-    var failureReason: String? = null,
+    val failureReason: String? = null,
 ) {
-    /** The analysis with every frame's mutable state detached from this one. */
+    /** The analysis with every frame's maps detached from this one. */
     fun deepCopy(): FormAnalysis = copy(frames = frames.map { it.deepCopy() })
 
     fun toJson(): JsonObject = buildJsonObject {
         put("id", JsonPrimitive(id))
         put("date", JsonPrimitive(DateTimes.format(date)))
         put("videoPath", JsonPrimitive(videoPath))
-        put("frames", kotlinx.serialization.json.JsonArray(frames.map { it.toJson() }))
+        put("frames", JsonArray(frames.map { it.toJson() }))
         put("score", JsonPrimitive(score))
         put("isMock", JsonPrimitive(isMock))
-        put("failureReason", failureReason?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+        put("failureReason", failureReason?.let { JsonPrimitive(it) } ?: JsonNull)
     }
 
     companion object {
@@ -153,17 +170,10 @@ data class FormAnalysis(
 
         private fun JsonElement.asStringOrNull(): String? =
             runCatching { jsonPrimitive }.getOrNull()
-                ?.takeIf { it !is kotlinx.serialization.json.JsonNull && it.isString }
+                ?.takeIf { it !is JsonNull && it.isString }
                 ?.content
     }
 }
-
-/** A measured reference throw from a professional player. */
-data class ProFormData(
-    val playerName: String,
-    val analysis: FormAnalysis,
-    val description: String,
-)
 
 /** Which throw the analysis is of. */
 object ThrowTypes {

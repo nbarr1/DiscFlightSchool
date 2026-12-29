@@ -41,6 +41,9 @@ class KnowledgeBaseRepository(private val assets: AssetContent) {
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
+    private val _loadError = MutableStateFlow<String?>(null)
+    val loadError: StateFlow<String?> = _loadError.asStateFlow()
+
     val studies: List<KBStudy> get() = _content.value.studies
     val articles: List<KBArticle> get() = _content.value.articles
     val categories: List<KBCategory> get() = _content.value.categories
@@ -49,6 +52,7 @@ class KnowledgeBaseRepository(private val assets: AssetContent) {
         if (_isLoaded.value) return
         loadMutex.withLock {
             if (_isLoaded.value) return
+            _loadError.value = null
             runCatching {
                 json.decodeFromString(
                     KnowledgeBaseContent.serializer(),
@@ -59,6 +63,7 @@ class KnowledgeBaseRepository(private val assets: AssetContent) {
                 _isLoaded.value = true
             }.onFailure {
                 Log.e(TAG, "Could not read the bundled knowledge base", it)
+                _loadError.value = "Could not load the research library."
             }
         }
     }

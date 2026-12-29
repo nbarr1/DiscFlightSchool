@@ -3,9 +3,6 @@ package com.discflightschool.app.ui.screens.formcoach
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -28,35 +27,37 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RocketLaunch
-import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.SportsHandball
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AppTopBar
+import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.VideoWithControls
 import com.discflightschool.app.ui.theme.AppColors
+import com.discflightschool.app.video.PlaybackErrorOverlay
 import com.discflightschool.app.video.VideoSurface
 import com.discflightschool.app.video.rememberPlaybackState
 import com.discflightschool.app.video.rememberVideoPlayer
@@ -78,10 +79,14 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
 
     if (videoPath == null) {
         Scaffold(topBar = { AppTopBar(title = "Select phase frames", onBack = onBack) }) { padding ->
-            com.discflightschool.app.ui.components.LoadingState(
-                "No video selected",
-                Modifier.padding(padding),
-            )
+            EmptyState(
+                icon = Icons.Default.Flag,
+                title = "No video selected",
+                message = "Pick or record a form video before marking throw phases.",
+                modifier = Modifier.padding(padding),
+            ) {
+                Button(onClick = onBack) { Text("Go back") }
+            }
         }
         return
     }
@@ -98,8 +103,8 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
 
     // Playback stops at the end of the trimmed range: everything outside it is
     // walk-up and celebration, and scrubbing past it only loses the throw.
-    LaunchedEffect(playback.positionMs) {
-        if (playback.positionMs >= endMs) {
+    LaunchedEffect(playback.positionMs, playback.isPlaying) {
+        if (playback.isPlaying && playback.positionMs >= endMs) {
             player.pause()
             player.seekTo(endMs)
         }
@@ -107,7 +112,8 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
 
     fun step(deltaMs: Long) {
         player.pause()
-        player.seekTo((playback.positionMs + deltaMs).coerceIn(startMs, endMs))
+        val current = player.currentPosition.coerceIn(startMs, endMs)
+        player.seekTo((current + deltaMs).coerceIn(startMs, endMs))
     }
 
     val allMarked = phases.all { it in marks }
@@ -140,6 +146,7 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     VideoSurface(player, Modifier.fillMaxSize())
+                    playback.errorMessage?.let { PlaybackErrorOverlay(it) }
                 }
             },
         ) {
@@ -169,7 +176,16 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
                         )
                     }
                     IconButton(
-                        onClick = { if (playback.isPlaying) player.pause() else player.play() },
+                        onClick = {
+                            if (playback.isPlaying) {
+                                player.pause()
+                            } else {
+                                if (player.currentPosition >= endMs) {
+                                    player.seekTo(startMs)
+                                }
+                                player.play()
+                            }
+                        },
                     ) {
                         Icon(
                             if (playback.isPlaying) {
@@ -205,10 +221,19 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
                 }
 
                 val span = (endMs - startMs).coerceAtLeast(1)
+                val sliderValue = (playback.positionMs - startMs).coerceIn(0, span).toFloat()
+                val sliderState = remember(span) { SliderState(sliderValue, 0, 0f..span.toFloat()) }
+                LaunchedEffect(sliderValue, sliderState) {
+                    if (sliderState.value != sliderValue) {
+                        sliderState.value = sliderValue
+                    }
+                }
                 Slider(
-                    value = (playback.positionMs - startMs).coerceIn(0, span).toFloat(),
-                    onValueChange = { player.seekTo(startMs + it.toLong()) },
-                    valueRange = 0f..span.toFloat(),
+                    state = sliderState,
+                    onValueChange = { value ->
+                        sliderState.value = value
+                        player.seekTo(startMs + value.toLong())
+                    },
                 )
             }
 
@@ -240,7 +265,7 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
                                     phase = phase,
                                     markedAtMs = marks[phase],
                                     onMark = {
-                                        marks[phase] = playback.positionMs.coerceIn(startMs, endMs)
+                                        marks[phase] = player.currentPosition.coerceIn(startMs, endMs)
                                     },
                                 )
                             }
@@ -340,7 +365,7 @@ internal fun phaseIcon(phase: String): ImageVector = when (phase) {
     "power_pocket" -> Icons.Default.SportsHandball
     "release" -> Icons.Default.RocketLaunch
     "follow_through" -> Icons.AutoMirrored.Filled.Redo
-    "wind_up" -> Icons.Default.RotateRight
+    "wind_up" -> Icons.AutoMirrored.Filled.RotateRight
     ProBaselineDatabase.PLANT -> Icons.AutoMirrored.Filled.DirectionsWalk
     else -> Icons.Default.Flag
 }

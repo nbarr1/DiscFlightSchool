@@ -138,6 +138,7 @@ fun AppNavHost(startOnHome: Boolean) {
             RouletteScreen(
                 onBack = { navController.popBackStack() },
                 onOpenScoredRound = { navController.navigate(Destinations.START_ROUND) },
+                onResumeRound = { navController.navigate(Destinations.PLAY_ROUND) },
                 onOpenHistory = { navController.navigate(Destinations.ROULETTE_HISTORY) },
             )
         }
@@ -188,7 +189,10 @@ fun AppNavHost(startOnHome: Boolean) {
         }
 
         composable(Destinations.ROULETTE_HISTORY) {
-            RouletteHistoryScreen(onBack = { navController.popBackStack() })
+            RouletteHistoryScreen(
+                onBack = { navController.popBackStack() },
+                onOpenRound = { id -> navController.navigate(Destinations.scorecard(id)) },
+            )
         }
 
         // ── Knowledge base and privacy policy ──────────────────────────────────

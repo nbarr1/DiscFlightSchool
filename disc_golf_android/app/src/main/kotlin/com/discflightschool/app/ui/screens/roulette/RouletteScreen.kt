@@ -73,6 +73,10 @@ import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.core.model.DiscLists
 import com.discflightschool.core.model.Hindrance
 import com.discflightschool.core.model.RouletteResult
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.filled.PlayArrow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -89,10 +93,12 @@ import kotlinx.coroutines.launch
 fun RouletteScreen(
     onBack: () -> Unit,
     onOpenScoredRound: () -> Unit,
+    onResumeRound: () -> Unit,
     onOpenHistory: () -> Unit,
 ) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
+    val activeRound by container.scoringRepository.currentRound.collectAsStateWithLifecycle()
 
     var result by remember { mutableStateOf<RouletteResult?>(null) }
     var isSpinning by remember { mutableStateOf(false) }
@@ -100,6 +106,12 @@ fun RouletteScreen(
     val rotation = remember { Animatable(0f) }
     val reduceMotion = rememberReduceMotion()
     val scrollState = rememberScrollState()
+
+    LaunchedEffect(result) {
+        if (result != null) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     fun spin() {
         if (isSpinning) return
@@ -123,9 +135,6 @@ fun RouletteScreen(
             result = spun
             isSpinning = false
             container.rouletteHistoryRepository.addResult(spun)
-            // The challenge lands under the wheel, below the fold on most
-            // phones; bring it into view.
-            scrollState.animateScrollTo(scrollState.maxValue)
         }
     }
 
@@ -133,7 +142,7 @@ fun RouletteScreen(
         topBar = {
             AppTopBar(title = "Disc Golf Roulette", onBack = onBack) {
                 IconButton(onClick = onOpenHistory) {
-                    Icon(Icons.Default.History, contentDescription = "Spin history")
+                    Icon(Icons.Default.History, contentDescription = "Spin and round history")
                 }
             }
         },
@@ -208,6 +217,14 @@ fun RouletteScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(if (isSpinning) "Spinning..." else if (result == null) "Spin" else "Spin again")
             }
+            if (activeRound?.isComplete == false) {
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = onResumeRound, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Resume round")
+                }
+            }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onOpenScoredRound, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Scoreboard, contentDescription = null)
@@ -231,7 +248,14 @@ fun RouletteScreen(
 @Composable
 private fun ModeToggleRow(isPutting: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = isPutting,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onToggle,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -256,7 +280,7 @@ private fun ModeToggleRow(isPutting: Boolean, enabled: Boolean, onToggle: (Boole
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = isPutting, onCheckedChange = onToggle, enabled = enabled)
+        Switch(checked = isPutting, onCheckedChange = null, enabled = enabled)
     }
 }
 

@@ -50,7 +50,17 @@ data class HoleScore(
     val averageMultiplier: Double
         get() = if (throws.isEmpty()) 1.0 else throws.sumOf { it.multiplier } / throws.size
 
-    val weightedScore: Double get() = rawScore * averageMultiplier
+    /**
+     * Difficulty-weighted score for this hole: harder challenges amplify
+     * under-par bonuses (`rawScore * averageMultiplier`) and soften over-par
+     * penalties (`rawScore / averageMultiplier`). Par always scores `0.0`.
+     */
+    val weightedScore: Double
+        get() = when {
+            rawScore < 0 -> rawScore * averageMultiplier
+            rawScore > 0 -> rawScore / averageMultiplier
+            else -> 0.0
+        }
 
     fun toJson(): JsonObject = buildJsonObject {
         put("holeNumber", JsonPrimitive(holeNumber))
@@ -100,7 +110,11 @@ data class ScoredRound(
 
     val totalPar: Int get() = coursePars.sum()
 
-    fun rawScoreToPar(playerName: String): Int = totalRawStrokes(playerName) - totalPar
+    fun playedPar(playerName: String): Int =
+        scores.filter { it.playerName == playerName }.sumOf { it.par }
+
+    fun rawScoreToPar(playerName: String): Int =
+        scores.filter { it.playerName == playerName }.sumOf { it.rawScore }
 
     fun totalWeightedScore(playerName: String): Double =
         scores.filter { it.playerName == playerName }.sumOf { it.weightedScore }
@@ -137,6 +151,65 @@ data class ScoredRound(
             scores = json.getValue("scores").jsonArray.map { HoleScore.fromJson(it.jsonObject) },
             useWeighting = runCatching { json["useWeighting"]?.jsonPrimitive?.boolean }
                 .getOrNull() ?: true,
+        )
+    }
+}
+
+/** In-progress state for the hole currently being played, persisted across restarts. */
+data class ActiveHoleDraft(
+    val roundId: String,
+    val holeNumber: Int,
+    val currentThrows: List<ThrowRecord> = emptyList(),
+    val playerThrows: Map<String, List<ThrowRecord>> = emptyMap(),
+    val playerStrokes: Map<String, Int> = emptyMap(),
+    val completedPlayers: List<String> = emptyList(),
+    val activeChallenge: RouletteResult? = null,
+    val isPutting: Boolean = false,
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        put("roundId", JsonPrimitive(roundId))
+        put("holeNumber", JsonPrimitive(holeNumber))
+        put("currentThrows", JsonArray(currentThrows.map { it.toJson() }))
+        put(
+            "playerThrows",
+            JsonObject(
+                playerThrows.mapValues { (_, list) ->
+                    JsonArray(list.map { it.toJson() })
+                },
+            ),
+        )
+        put(
+            "playerStrokes",
+            JsonObject(playerStrokes.mapValues { (_, strokes) -> JsonPrimitive(strokes) }),
+        )
+        put("completedPlayers", JsonArray(completedPlayers.map { JsonPrimitive(it) }))
+        put("activeChallenge", activeChallenge?.toJson() ?: JsonNull)
+        put("isPutting", JsonPrimitive(isPutting))
+    }
+
+    companion object {
+        fun fromJson(json: JsonObject): ActiveHoleDraft = ActiveHoleDraft(
+            roundId = json.getValue("roundId").jsonPrimitive.content,
+            holeNumber = json.getValue("holeNumber").jsonPrimitive.int,
+            currentThrows = (json["currentThrows"] as? JsonArray)
+                ?.map { ThrowRecord.fromJson(it.jsonObject) }
+                ?: emptyList(),
+            playerThrows = (json["playerThrows"] as? JsonObject)
+                ?.mapValues { (_, value) ->
+                    (value as? JsonArray)?.map { ThrowRecord.fromJson(it.jsonObject) }
+                        ?: emptyList()
+                }
+                ?: emptyMap(),
+            playerStrokes = (json["playerStrokes"] as? JsonObject)
+                ?.mapValues { (_, value) -> value.jsonPrimitive.int }
+                ?: emptyMap(),
+            completedPlayers = (json["completedPlayers"] as? JsonArray)
+                ?.map { it.jsonPrimitive.content }
+                ?: emptyList(),
+            activeChallenge = (json["activeChallenge"] as? JsonObject)
+                ?.let { RouletteResult.fromJson(it) },
+            isPutting = runCatching { json["isPutting"]?.jsonPrimitive?.boolean }
+                .getOrNull() ?: false,
         )
     }
 }

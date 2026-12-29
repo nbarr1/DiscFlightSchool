@@ -3,47 +3,180 @@ package com.discflightschool.app.pose
 import android.graphics.BitmapFactory
 import android.util.Log
 import com.discflightschool.app.video.FrameExtractor
+import com.discflightschool.app.video.FrameSource
 import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.geometry.Vec3
 import com.discflightschool.core.math.AngleCalculator
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.FormFrame
-import com.discflightschool.core.model.ThrowTypes
 import com.discflightschool.core.posture.LANDMARK_CONFIDENCE_THRESHOLD
 import com.discflightschool.core.posture.PostureMath
-import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
+import com.google.mlkit.vision.pose.PoseDetector
 import com.google.mlkit.vision.pose.PoseLandmark
 import com.google.mlkit.vision.pose.accurate.AccuratePoseDetectorOptions
 import java.io.File
 import java.time.Instant
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /**
- * Measures joint angles across a throw using ML Kit pose detection.
- *
- * Angles are computed in 3-D whenever the detector reports usable depth, and
- * fall back to the image-plane calculation when it does not. A landmark below
- * [LANDMARK_CONFIDENCE_THRESHOLD] is dropped rather than used: a guessed
- * landmark produces a confident-looking angle that is simply wrong.
+ * Pose detection result for one decoded frame, decoupled from ML Kit and
+ * Android [android.graphics.Bitmap] so [PostureAnalyzer] can be unit-tested on
+ * the pure JVM.
  */
-class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
+data class DetectedPose(
+    val imageWidth: Double,
+    val imageHeight: Double,
+    val points2D: Map<String, Vec2> = emptyMap(),
+    val points3D: Map<String, Vec3> = emptyMap(),
+    val confidences: Map<String, Double> = emptyMap(),
+)
 
-    private val detector by lazy {
+/** Abstraction over frame decoding + pose inference for JVM testability. */
+interface PoseDetectorClient {
+    /**
+     * Decode [imagePath] and detect a pose.
+     *
+     * Returns `null` if the file cannot be decoded into an image. Returns a
+     * [DetectedPose] with empty landmark maps when the image decoded cleanly
+     * (providing valid dimensions) but no person was found or inference failed
+     * on that single frame.
+     */
+    suspend fun detectFromFile(imagePath: String): DetectedPose?
+
+    fun close()
+}
+
+/** ML Kit implementation of [PoseDetectorClient] using non-blocking cancellation-safe tasks. */
+class MlKitPoseDetectorClient : PoseDetectorClient {
+
+    private val detectorLazy = lazy {
         PoseDetection.getClient(
             AccuratePoseDetectorOptions.Builder()
                 .setDetectorMode(AccuratePoseDetectorOptions.SINGLE_IMAGE_MODE)
                 .build(),
         )
     }
+    private val detector: PoseDetector get() = detectorLazy.value
+
+    override suspend fun detectFromFile(imagePath: String): DetectedPose? {
+        currentCoroutineContext().ensureActive()
+        val bitmap = withContext(Dispatchers.IO) {
+            try {
+                BitmapFactory.decodeFile(imagePath)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not decode frame image", e)
+                null
+            }
+        } ?: return null
+
+        val width = bitmap.width.toDouble()
+        val height = bitmap.height.toDouble()
+
+        val task = try {
+            detector.process(InputImage.fromBitmap(bitmap, 0))
+        } catch (e: Exception) {
+            bitmap.recycle()
+            Log.w(TAG, "Pose detection failed to start", e)
+            return DetectedPose(imageWidth = width, imageHeight = height)
+        }
+
+        // Recycle only after ML Kit finishes reading the bitmap, even if the
+        // calling coroutine cancels mid-inference.
+        task.addOnCompleteListener { bitmap.recycle() }
+
+        val pose = try {
+            task.awaitCancellable()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Pose detection failed on frame", e)
+            return DetectedPose(imageWidth = width, imageHeight = height)
+        }
+
+        val landmarks = pose.allPoseLandmarks
+        if (landmarks.isEmpty()) {
+            return DetectedPose(imageWidth = width, imageHeight = height)
+        }
+
+        val points2D = LinkedHashMap<String, Vec2>(landmarks.size)
+        val points3D = LinkedHashMap<String, Vec3>(landmarks.size)
+        val confidences = LinkedHashMap<String, Double>(landmarks.size)
+        for (landmark in landmarks) {
+            val name = PostureAnalyzer.LANDMARK_NAMES[landmark.landmarkType] ?: continue
+            points2D[name] = Vec2(landmark.position.x.toDouble(), landmark.position.y.toDouble())
+            points3D[name] = Vec3(
+                landmark.position3D.x.toDouble(),
+                landmark.position3D.y.toDouble(),
+                landmark.position3D.z.toDouble(),
+            )
+            confidences[name] = landmark.inFrameLikelihood.toDouble()
+        }
+        return DetectedPose(
+            imageWidth = width,
+            imageHeight = height,
+            points2D = points2D,
+            points3D = points3D,
+            confidences = confidences,
+        )
+    }
+
+    override fun close() {
+        if (detectorLazy.isInitialized()) {
+            try {
+                detectorLazy.value.close()
+            } catch (_: Exception) {
+                // Best-effort shutdown.
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "MlKitPoseDetectorClient"
+    }
+}
+
+private suspend fun <T> Task<T>.awaitCancellable(): T =
+    suspendCancellableCoroutine { cont ->
+        addOnSuccessListener { result ->
+            if (cont.isActive) cont.resume(result)
+        }
+        addOnFailureListener { error ->
+            if (cont.isActive) cont.resumeWithException(error)
+        }
+        addOnCanceledListener {
+            cont.cancel()
+        }
+    }
+
+/**
+ * Measures joint angles across a throw using pose detection.
+ *
+ * Angles are computed in 3-D whenever the detector reports usable depth, and
+ * fall back to the image-plane calculation when it does not. A landmark below
+ * [LANDMARK_CONFIDENCE_THRESHOLD] is dropped rather than used: a guessed
+ * landmark produces a confident-looking angle that is simply wrong.
+ */
+class PostureAnalyzer(
+    private val frameSource: FrameSource,
+    private val detectorClient: PoseDetectorClient = MlKitPoseDetectorClient(),
+) {
 
     /**
-     * Analyse [frameCount] frames of [videoPath] starting at [startMs].
+     * Analyse up to [frameCount] frames of [videoPath] between [startMs] and [endMs].
      *
      * Always returns an analysis, even when nothing could be measured: the
      * screen still has something to render, and [FormAnalysis.failureReason]
@@ -54,19 +187,21 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
         videoPath: String,
         cacheDir: File,
         startMs: Long = 0,
+        endMs: Long? = null,
         frameCount: Int = 30,
         isLeftHanded: Boolean = false,
-        throwType: String = ThrowTypes.BACKHAND,
         onProgress: ((Float) -> Unit)? = null,
     ): FormAnalysis = withContext(Dispatchers.Default) {
         val framesDir = File(cacheDir, "pose_${System.currentTimeMillis()}")
         try {
-            val extracted = frameExtractor.extractFrames(
+            currentCoroutineContext().ensureActive()
+            val extracted = frameSource.extractFrames(
                 videoPath = videoPath,
                 outputDir = framesDir,
                 fps = 1000.0 / FrameExtractor.POSE_INTERVAL_MS,
                 maxFrames = frameCount,
                 startMs = startMs,
+                endMs = endMs,
             )
 
             if (extracted.isEmpty()) {
@@ -84,16 +219,17 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
             // playback time (start + position × interval), so a missing slot
             // would pair each later skeleton with footage from the wrong moment.
             val pathsByIndex = extracted.associate { it.index to it.path }
-            val sampledCount = extracted.last().index + 1
+            val sampledCount = extracted.maxOf { it.index } + 1
             val frames = ArrayList<FormFrame>(sampledCount)
 
             for (i in 0 until sampledCount) {
+                currentCoroutineContext().ensureActive()
                 onProgress?.invoke((i + 1).toFloat() / sampledCount)
 
-                val bitmap = pathsByIndex[i]?.let { path ->
-                    runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+                val detected = pathsByIndex[i]?.let { path ->
+                    detectorClient.detectFromFile(path)
                 }
-                if (bitmap == null) {
+                if (detected == null) {
                     frames += FormFrame(
                         timestampMs = i * FrameExtractor.POSE_INTERVAL_MS,
                         imageWidth = imageWidth,
@@ -102,21 +238,12 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
                     continue
                 }
 
-                if (imageWidth == null) {
-                    imageWidth = bitmap.width.toDouble()
-                    imageHeight = bitmap.height.toDouble()
+                if (imageWidth == null && detected.imageWidth > 0.0 && detected.imageHeight > 0.0) {
+                    imageWidth = detected.imageWidth
+                    imageHeight = detected.imageHeight
                 }
 
-                val pose = runCatching {
-                    Tasks.await(detector.process(InputImage.fromBitmap(bitmap, 0)))
-                }.getOrElse {
-                    Log.w(TAG, "Pose detection failed on frame $i", it)
-                    null
-                }
-                bitmap.recycle()
-
-                val landmarks = pose?.allPoseLandmarks.orEmpty()
-                if (pose == null || landmarks.isEmpty()) {
+                if (detected.points2D.isEmpty()) {
                     frames += FormFrame(
                         timestampMs = i * FrameExtractor.POSE_INTERVAL_MS,
                         imageWidth = imageWidth,
@@ -125,16 +252,16 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
                     continue
                 }
 
-                val confidence = pose.confidenceByName()
-                val depth = pose.depthByName()
-                val keyPoints = pose.pointsByName()
-                val raw = angles3D(pose, confidence) ?: angles2D(pose, confidence)
+                val confidence = detected.confidences
+                val depth = detected.points3D.mapValues { it.value.z }
+                val keyPoints = detected.points2D
+                val raw = angles3D(detected) ?: angles2D(detected)
                 val oriented = if (isLeftHanded) PostureMath.mirrorAngles(raw) else raw
 
                 frames += FormFrame(
                     timestampMs = i * FrameExtractor.POSE_INTERVAL_MS,
                     angles = PostureMath.clampToPhysiologicalLimits(oriented),
-                    keyPoints = keyPoints.toMutableMap(),
+                    keyPoints = keyPoints,
                     landmarkZ = depth,
                     landmarkConf = confidence,
                     imageWidth = imageWidth,
@@ -167,21 +294,31 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
                 }
             }
 
-            PostureMath.smoothFrameAngles(frames)
-            PostureMath.smoothKeyPoints(frames)
+            val smoothedFrames = PostureMath.smoothKeyPoints(
+                PostureMath.smoothFrameAngles(frames),
+            )
 
             FormAnalysis(
                 id = System.currentTimeMillis().toString(),
                 date = Instant.now(),
                 videoPath = videoPath,
-                frames = frames,
+                frames = smoothedFrames,
                 score = 0.0,
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Form analysis failed", e)
-            mockAnalysis(videoPath, "Analysis failed: ${e.message ?: e::class.java.simpleName}")
+            mockAnalysis(
+                videoPath,
+                USER_SAFE_FAILURE_REASON,
+            )
         } finally {
-            runCatching { framesDir.deleteRecursively() }
+            try {
+                framesDir.deleteRecursively()
+            } catch (_: Exception) {
+                // Best-effort cache cleanup.
+            }
         }
     }
 
@@ -189,30 +326,59 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
      * Recompute a frame's angles after the user has moved its landmarks.
      *
      * Applies the same handedness mirroring and range limits as [analyzeForm].
-     * Without them, a left-handed thrower's corrected frames would compare
-     * their off arm against the pro's throwing arm.
+     * Preserves the existing 3-D `xFactor` whenever the torso landmarks were
+     * not deformed (single non-torso joint edits or rigid whole-skeleton shifts),
+     * and marks [editedLandmarks] as fully trusted (`1.0` confidence).
      */
-    fun recalculateFrameAngles(frame: FormFrame, isLeftHanded: Boolean) {
+    fun recalculateFrameAngles(
+        frame: FormFrame,
+        isLeftHanded: Boolean,
+        editedLandmarks: Set<String> = emptySet(),
+        rigidTranslation: Boolean = false,
+    ): FormFrame {
         val recalculated = AngleCalculator.calculateFromKeyPoints(frame.keyPoints)
         val oriented = if (isLeftHanded) PostureMath.mirrorAngles(recalculated) else recalculated
-        frame.angles.clear()
-        frame.angles.putAll(PostureMath.clampToPhysiologicalLimits(oriented))
+        val clamped = PostureMath.clampToPhysiologicalLimits(oriented).toMutableMap()
+
+        // Keep the original 3-D xFactor whenever the torso plane was not
+        // deformed. It was already handedness-mirrored during analyzeForm, so
+        // copy it *after* mirrorAngles to avoid double-negating it.
+        val preserveXFactor = rigidTranslation || editedLandmarks.none { it in TORSO_LANDMARKS }
+        if (preserveXFactor) {
+            val existingXFactor = frame.angles["xFactor"]
+            if (existingXFactor != null && existingXFactor.isFinite()) {
+                clamped["xFactor"] = existingXFactor
+            }
+        }
+
+        val updatedConf = if (editedLandmarks.isEmpty()) {
+            frame.landmarkConf
+        } else {
+            frame.landmarkConf + editedLandmarks.associateWith { 1.0 }
+        }
+
+        return frame.copy(
+            angles = clamped.toMap(),
+            landmarkConf = updatedConf,
+        )
     }
 
     fun close() {
-        runCatching { detector.close() }
+        try {
+            detectorClient.close()
+        } catch (_: Exception) {
+            // Best-effort shutdown.
+        }
     }
 
     // ── Angle calculation ────────────────────────────────────────────────
 
-    private fun angles2D(pose: Pose, confidence: Map<String, Double>): MutableMap<String, Double> {
+    private fun angles2D(pose: DetectedPose): MutableMap<String, Double> {
         val angles = LinkedHashMap<String, Double>()
 
-        fun trusted(type: Int): Vec2? {
-            val landmark = pose.getPoseLandmark(type) ?: return null
-            val name = LANDMARK_NAMES[type] ?: return null
-            if ((confidence[name] ?: 0.0) < LANDMARK_CONFIDENCE_THRESHOLD) return null
-            return Vec2(landmark.position.x.toDouble(), landmark.position.y.toDouble())
+        fun trusted(name: String): Vec2? {
+            if ((pose.confidences[name] ?: 0.0) < LANDMARK_CONFIDENCE_THRESHOLD) return null
+            return pose.points2D[name]
         }
 
         fun set(key: String, a: Vec2?, b: Vec2?, c: Vec2?) {
@@ -221,17 +387,17 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
             if (!value.isNaN()) angles[key] = value
         }
 
-        val rShoulder = trusted(PoseLandmark.RIGHT_SHOULDER)
-        val lShoulder = trusted(PoseLandmark.LEFT_SHOULDER)
-        val rHip = trusted(PoseLandmark.RIGHT_HIP)
-        val lHip = trusted(PoseLandmark.LEFT_HIP)
+        val rShoulder = trusted(RIGHT_SHOULDER)
+        val lShoulder = trusted(LEFT_SHOULDER)
+        val rHip = trusted(RIGHT_HIP)
+        val lHip = trusted(LEFT_HIP)
 
-        set("rightElbowAngle", rShoulder, trusted(PoseLandmark.RIGHT_ELBOW), trusted(PoseLandmark.RIGHT_WRIST))
-        set("leftElbowAngle", lShoulder, trusted(PoseLandmark.LEFT_ELBOW), trusted(PoseLandmark.LEFT_WRIST))
-        set("rightShoulderAngle", trusted(PoseLandmark.RIGHT_ELBOW), rShoulder, rHip)
-        set("leftShoulderAngle", trusted(PoseLandmark.LEFT_ELBOW), lShoulder, lHip)
-        set("rightKneeAngle", rHip, trusted(PoseLandmark.RIGHT_KNEE), trusted(PoseLandmark.RIGHT_ANKLE))
-        set("leftKneeAngle", lHip, trusted(PoseLandmark.LEFT_KNEE), trusted(PoseLandmark.LEFT_ANKLE))
+        set("rightElbowAngle", rShoulder, trusted(RIGHT_ELBOW), trusted(RIGHT_WRIST))
+        set("leftElbowAngle", lShoulder, trusted(LEFT_ELBOW), trusted(LEFT_WRIST))
+        set("rightShoulderAngle", trusted(RIGHT_ELBOW), rShoulder, rHip)
+        set("leftShoulderAngle", trusted(LEFT_ELBOW), lShoulder, lHip)
+        set("rightKneeAngle", rHip, trusted(RIGHT_KNEE), trusted(RIGHT_ANKLE))
+        set("leftKneeAngle", lHip, trusted(LEFT_KNEE), trusted(LEFT_ANKLE))
 
         spineAngle(rShoulder, lShoulder, rHip, lHip)?.let { angles["spineAngle"] = it }
 
@@ -245,19 +411,13 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
      * come back with every z at zero, in which case the 2-D calculation is the
      * honest one.
      */
-    private fun angles3D(pose: Pose, confidence: Map<String, Double>): MutableMap<String, Double>? {
-        val maxAbsZ = pose.allPoseLandmarks.maxOfOrNull { abs(it.position3D.z) } ?: 0f
+    private fun angles3D(pose: DetectedPose): MutableMap<String, Double>? {
+        val maxAbsZ = pose.points3D.values.maxOfOrNull { abs(it.z) } ?: 0.0
         if (maxAbsZ < MIN_USABLE_DEPTH) return null
 
-        fun trusted(type: Int): Vec3? {
-            val landmark = pose.getPoseLandmark(type) ?: return null
-            val name = LANDMARK_NAMES[type] ?: return null
-            if ((confidence[name] ?: 0.0) < LANDMARK_CONFIDENCE_THRESHOLD) return null
-            return Vec3(
-                landmark.position3D.x.toDouble(),
-                landmark.position3D.y.toDouble(),
-                landmark.position3D.z.toDouble(),
-            )
+        fun trusted(name: String): Vec3? {
+            if ((pose.confidences[name] ?: 0.0) < LANDMARK_CONFIDENCE_THRESHOLD) return null
+            return pose.points3D[name]
         }
 
         val angles = LinkedHashMap<String, Double>()
@@ -268,17 +428,17 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
             if (!value.isNaN()) angles[key] = value
         }
 
-        val rShoulder = trusted(PoseLandmark.RIGHT_SHOULDER)
-        val lShoulder = trusted(PoseLandmark.LEFT_SHOULDER)
-        val rHip = trusted(PoseLandmark.RIGHT_HIP)
-        val lHip = trusted(PoseLandmark.LEFT_HIP)
+        val rShoulder = trusted(RIGHT_SHOULDER)
+        val lShoulder = trusted(LEFT_SHOULDER)
+        val rHip = trusted(RIGHT_HIP)
+        val lHip = trusted(LEFT_HIP)
 
-        set("rightElbowAngle", rShoulder, trusted(PoseLandmark.RIGHT_ELBOW), trusted(PoseLandmark.RIGHT_WRIST))
-        set("leftElbowAngle", lShoulder, trusted(PoseLandmark.LEFT_ELBOW), trusted(PoseLandmark.LEFT_WRIST))
-        set("rightShoulderAngle", trusted(PoseLandmark.RIGHT_ELBOW), rShoulder, rHip)
-        set("leftShoulderAngle", trusted(PoseLandmark.LEFT_ELBOW), lShoulder, lHip)
-        set("rightKneeAngle", rHip, trusted(PoseLandmark.RIGHT_KNEE), trusted(PoseLandmark.RIGHT_ANKLE))
-        set("leftKneeAngle", lHip, trusted(PoseLandmark.LEFT_KNEE), trusted(PoseLandmark.LEFT_ANKLE))
+        set("rightElbowAngle", rShoulder, trusted(RIGHT_ELBOW), trusted(RIGHT_WRIST))
+        set("leftElbowAngle", lShoulder, trusted(LEFT_ELBOW), trusted(LEFT_WRIST))
+        set("rightShoulderAngle", trusted(RIGHT_ELBOW), rShoulder, rHip)
+        set("leftShoulderAngle", trusted(LEFT_ELBOW), lShoulder, lHip)
+        set("rightKneeAngle", rHip, trusted(RIGHT_KNEE), trusted(RIGHT_ANKLE))
+        set("leftKneeAngle", lHip, trusted(LEFT_KNEE), trusted(LEFT_ANKLE))
 
         if (rShoulder != null && lShoulder != null && rHip != null && lHip != null) {
             val xFactor = AngleCalculator.xFactor3D(rShoulder, lShoulder, rHip, lHip)
@@ -331,27 +491,35 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
         )
     }
 
-    private fun Pose.pointsByName(): Map<String, Vec2> = allPoseLandmarks.mapNotNull { landmark ->
-        LANDMARK_NAMES[landmark.landmarkType]?.let { name ->
-            name to Vec2(landmark.position.x.toDouble(), landmark.position.y.toDouble())
-        }
-    }.toMap()
-
-    private fun Pose.confidenceByName(): Map<String, Double> =
-        allPoseLandmarks.mapNotNull { landmark ->
-            LANDMARK_NAMES[landmark.landmarkType]?.let { it to landmark.inFrameLikelihood.toDouble() }
-        }.toMap()
-
-    private fun Pose.depthByName(): Map<String, Double> =
-        allPoseLandmarks.mapNotNull { landmark ->
-            LANDMARK_NAMES[landmark.landmarkType]?.let { it to landmark.position3D.z.toDouble() }
-        }.toMap()
-
     companion object {
         private const val TAG = "PostureAnalyzer"
 
         /** Below this, every landmark's depth is effectively zero. */
-        private const val MIN_USABLE_DEPTH = 0.01f
+        private const val MIN_USABLE_DEPTH = 0.01
+
+        internal const val USER_SAFE_FAILURE_REASON =
+            "Could not complete pose analysis for this clip. Try a shorter or clearer video."
+
+        private const val RIGHT_SHOULDER = "PoseLandmarkType.rightShoulder"
+        private const val LEFT_SHOULDER = "PoseLandmarkType.leftShoulder"
+        private const val RIGHT_ELBOW = "PoseLandmarkType.rightElbow"
+        private const val LEFT_ELBOW = "PoseLandmarkType.leftElbow"
+        private const val RIGHT_WRIST = "PoseLandmarkType.rightWrist"
+        private const val LEFT_WRIST = "PoseLandmarkType.leftWrist"
+        private const val RIGHT_HIP = "PoseLandmarkType.rightHip"
+        private const val LEFT_HIP = "PoseLandmarkType.leftHip"
+        private const val RIGHT_KNEE = "PoseLandmarkType.rightKnee"
+        private const val LEFT_KNEE = "PoseLandmarkType.leftKnee"
+        private const val RIGHT_ANKLE = "PoseLandmarkType.rightAnkle"
+        private const val LEFT_ANKLE = "PoseLandmarkType.leftAnkle"
+
+        /** Landmarks whose manual movement invalidates the 3-D `xFactor` measurement. */
+        val TORSO_LANDMARKS: Set<String> = setOf(
+            LEFT_SHOULDER,
+            RIGHT_SHOULDER,
+            LEFT_HIP,
+            RIGHT_HIP,
+        )
 
         /**
          * Landmark names, kept in the format earlier versions persisted so a
@@ -369,24 +537,24 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
             PoseLandmark.RIGHT_EAR to "PoseLandmarkType.rightEar",
             PoseLandmark.LEFT_MOUTH to "PoseLandmarkType.leftMouth",
             PoseLandmark.RIGHT_MOUTH to "PoseLandmarkType.rightMouth",
-            PoseLandmark.LEFT_SHOULDER to "PoseLandmarkType.leftShoulder",
-            PoseLandmark.RIGHT_SHOULDER to "PoseLandmarkType.rightShoulder",
-            PoseLandmark.LEFT_ELBOW to "PoseLandmarkType.leftElbow",
-            PoseLandmark.RIGHT_ELBOW to "PoseLandmarkType.rightElbow",
-            PoseLandmark.LEFT_WRIST to "PoseLandmarkType.leftWrist",
-            PoseLandmark.RIGHT_WRIST to "PoseLandmarkType.rightWrist",
+            PoseLandmark.LEFT_SHOULDER to LEFT_SHOULDER,
+            PoseLandmark.RIGHT_SHOULDER to RIGHT_SHOULDER,
+            PoseLandmark.LEFT_ELBOW to LEFT_ELBOW,
+            PoseLandmark.RIGHT_ELBOW to RIGHT_ELBOW,
+            PoseLandmark.LEFT_WRIST to LEFT_WRIST,
+            PoseLandmark.RIGHT_WRIST to RIGHT_WRIST,
             PoseLandmark.LEFT_PINKY to "PoseLandmarkType.leftPinky",
             PoseLandmark.RIGHT_PINKY to "PoseLandmarkType.rightPinky",
             PoseLandmark.LEFT_INDEX to "PoseLandmarkType.leftIndex",
             PoseLandmark.RIGHT_INDEX to "PoseLandmarkType.rightIndex",
             PoseLandmark.LEFT_THUMB to "PoseLandmarkType.leftThumb",
             PoseLandmark.RIGHT_THUMB to "PoseLandmarkType.rightThumb",
-            PoseLandmark.LEFT_HIP to "PoseLandmarkType.leftHip",
-            PoseLandmark.RIGHT_HIP to "PoseLandmarkType.rightHip",
-            PoseLandmark.LEFT_KNEE to "PoseLandmarkType.leftKnee",
-            PoseLandmark.RIGHT_KNEE to "PoseLandmarkType.rightKnee",
-            PoseLandmark.LEFT_ANKLE to "PoseLandmarkType.leftAnkle",
-            PoseLandmark.RIGHT_ANKLE to "PoseLandmarkType.rightAnkle",
+            PoseLandmark.LEFT_HIP to LEFT_HIP,
+            PoseLandmark.RIGHT_HIP to RIGHT_HIP,
+            PoseLandmark.LEFT_KNEE to LEFT_KNEE,
+            PoseLandmark.RIGHT_KNEE to RIGHT_KNEE,
+            PoseLandmark.LEFT_ANKLE to LEFT_ANKLE,
+            PoseLandmark.RIGHT_ANKLE to RIGHT_ANKLE,
             PoseLandmark.LEFT_HEEL to "PoseLandmarkType.leftHeel",
             PoseLandmark.RIGHT_HEEL to "PoseLandmarkType.rightHeel",
             PoseLandmark.LEFT_FOOT_INDEX to "PoseLandmarkType.leftFootIndex",
@@ -395,18 +563,18 @@ class PostureAnalyzer(private val frameExtractor: FrameExtractor) {
 
         /** The bone pairs drawn by the skeleton overlay. */
         val SKELETON_BONES: List<Pair<String, String>> = listOf(
-            "PoseLandmarkType.leftShoulder" to "PoseLandmarkType.rightShoulder",
-            "PoseLandmarkType.leftShoulder" to "PoseLandmarkType.leftElbow",
-            "PoseLandmarkType.leftElbow" to "PoseLandmarkType.leftWrist",
-            "PoseLandmarkType.rightShoulder" to "PoseLandmarkType.rightElbow",
-            "PoseLandmarkType.rightElbow" to "PoseLandmarkType.rightWrist",
-            "PoseLandmarkType.leftShoulder" to "PoseLandmarkType.leftHip",
-            "PoseLandmarkType.rightShoulder" to "PoseLandmarkType.rightHip",
-            "PoseLandmarkType.leftHip" to "PoseLandmarkType.rightHip",
-            "PoseLandmarkType.leftHip" to "PoseLandmarkType.leftKnee",
-            "PoseLandmarkType.leftKnee" to "PoseLandmarkType.leftAnkle",
-            "PoseLandmarkType.rightHip" to "PoseLandmarkType.rightKnee",
-            "PoseLandmarkType.rightKnee" to "PoseLandmarkType.rightAnkle",
+            LEFT_SHOULDER to RIGHT_SHOULDER,
+            LEFT_SHOULDER to LEFT_ELBOW,
+            LEFT_ELBOW to LEFT_WRIST,
+            RIGHT_SHOULDER to RIGHT_ELBOW,
+            RIGHT_ELBOW to RIGHT_WRIST,
+            LEFT_SHOULDER to LEFT_HIP,
+            RIGHT_SHOULDER to RIGHT_HIP,
+            LEFT_HIP to RIGHT_HIP,
+            LEFT_HIP to LEFT_KNEE,
+            LEFT_KNEE to LEFT_ANKLE,
+            RIGHT_HIP to RIGHT_KNEE,
+            RIGHT_KNEE to RIGHT_ANKLE,
         )
     }
 }

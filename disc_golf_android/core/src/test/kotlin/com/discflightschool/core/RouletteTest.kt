@@ -139,4 +139,18 @@ class RouletteTest {
         repository.addResult(spin)
         assertEquals(listOf(spin), repository.history.value)
     }
+
+    @Test
+    fun `autoLoad false defers loading roulette history until reload is called`() {
+        val store = InMemoryKeyValueStore()
+        val writer = RouletteHistoryRepository(store)
+        val spin = RouletteResult.generate(DiscLists.all, Random(99), Instant.EPOCH)
+        writer.addResult(spin)
+
+        val lazyRepo = RouletteHistoryRepository(store, autoLoad = false)
+        assertTrue(lazyRepo.history.value.isEmpty())
+
+        lazyRepo.reload()
+        assertEquals(listOf(spin), lazyRepo.history.value)
+    }
 }

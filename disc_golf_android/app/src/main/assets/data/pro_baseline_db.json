@@ -83,7 +83,7 @@
         "recommendation": "Angles are geometrically valid but landmark R/L mapping may differ"
       },
       {
-        "general": true,
+        "throw_type": "FH",
         "issue": "FH baselines have high SD across most angles",
         "cause": "Mixed camera angles (side/posterior) and throw directions, plus smaller effective n for some angles",
         "recommendation": "Treat FH baselines as rough guides; BH baselines are more reliable"

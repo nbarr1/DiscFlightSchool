@@ -6,16 +6,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,17 +46,18 @@ import com.discflightschool.app.ui.components.AppTopBar
 import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.LoadingState
 import com.discflightschool.app.ui.components.SectionCard
+import com.discflightschool.app.ui.components.readableWidth
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.core.baseline.ProBaselineDatabase
-import com.discflightschool.core.model.FormFrame
-import kotlin.math.abs
+import com.discflightschool.core.posture.PhaseAngleComparison
+import com.discflightschool.core.posture.PostureMath
 
 /**
  * The user's angles against the pro's, phase by phase.
  *
- * Only the four measured phase snapshots are compared. A frame-by-frame
- * comparison would need per-frame pro data that does not exist; interpolating
- * between snapshots would produce an invented reference to score against.
+ * Only the four measured phase snapshots are compared, using the same
+ * ±2-frame averaging window and `xFactor` magnitude normalization as the
+ * overall deviation score.
  */
 @Composable
 fun PhaseComparisonScreen(onBack: () -> Unit) {
@@ -76,24 +83,43 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = { AppTopBar(title = "vs ${proName ?: "pro"}", onBack = onBack) },
     ) { padding ->
+        if (analysis == null) {
+            EmptyState(
+                icon = Icons.AutoMirrored.Filled.CompareArrows,
+                title = "No analysis available",
+                message = "Analyze a form video before comparing phases.",
+                modifier = Modifier.padding(padding),
+            ) {
+                Button(onClick = onBack) { Text("Go back") }
+            }
+            return@Scaffold
+        }
+
         val angles = proPhaseAngles
-        if (analysis == null || angles == null) {
+        if (angles == null) {
             LoadingState("Loading pro data...", Modifier.padding(padding))
             return@Scaffold
         }
 
+        val userPhaseAngles = remember(analysis, workbench.throwType, phaseFrames) {
+            PostureMath.extractUserPhaseAngles(
+                frames = analysis.frames,
+                throwType = workbench.throwType,
+                phaseFrameIndices = phaseFrames.ifEmpty { null },
+            )
+        }
         val phases = ProBaselineDatabase.phaseNames(workbench.throwType)
-        val comparisons = phases.mapNotNull { phase ->
-            val frameIndex = phaseFrames[phase] ?: return@mapNotNull null
-            val userFrame = analysis.frames.getOrNull(frameIndex) ?: return@mapNotNull null
-            phase to comparePhase(userFrame, angles[phase].orEmpty())
+        val comparisons: List<Pair<String, List<PhaseAngleComparison>>> = phases.mapNotNull { phase ->
+            val userAngles = userPhaseAngles[phase] ?: return@mapNotNull null
+            val proAngles = angles[phase].orEmpty()
+            phase to PostureMath.comparePhaseAngles(userAngles, proAngles)
         }
 
         // No overlap between the marked phases and the pro's data would
         // otherwise read as a 0% match across 0 angles — a score, not an absence.
         if (comparisons.none { it.second.isNotEmpty() }) {
             EmptyState(
-                icon = Icons.Default.CompareArrows,
+                icon = Icons.AutoMirrored.Filled.CompareArrows,
                 title = "Nothing to compare yet",
                 message = if (proName == null) {
                     "Pick a pro on the analysis screen to compare your phases with theirs."
@@ -101,7 +127,9 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
                     "$proName has no angle data for the phases you marked on this throw type."
                 },
                 modifier = Modifier.padding(padding),
-            )
+            ) {
+                Button(onClick = onBack) { Text("Go back") }
+            }
             return@Scaffold
         }
 
@@ -112,8 +140,11 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                OverallScoreCard(comparisons.map { it.second })
+            item(key = "overall_score") {
+                OverallScoreCard(
+                    phases = comparisons.map { it.second },
+                    modifier = Modifier.readableWidth(),
+                )
             }
 
             items(comparisons.size, key = { comparisons[it].first }) { index ->
@@ -123,43 +154,30 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
                     rows = rows,
                     expanded = expanded[phase] ?: true,
                     onToggle = { expanded[phase] = !(expanded[phase] ?: true) },
+                    modifier = Modifier.readableWidth(),
                 )
             }
         }
     }
 }
 
-/** One angle, as measured and as the pro throws it. */
-private data class AngleComparison(
-    val angleKey: String,
-    val userAngle: Double,
-    val proAngle: Double,
-) {
-    val difference: Double get() = abs(userAngle - proAngle)
-}
-
-private fun comparePhase(
-    userFrame: FormFrame,
-    proAngles: Map<String, Double>,
-): List<AngleComparison> = proAngles.mapNotNull { (angleKey, proAngle) ->
-    val userAngle = userFrame.angles[angleKey] ?: return@mapNotNull null
-    AngleComparison(angleKey, userAngle, proAngle)
-}
-
 /** A match percentage from the mean absolute difference across the angles. */
-private fun matchPercent(rows: List<AngleComparison>): Double {
+private fun matchPercent(rows: List<PhaseAngleComparison>): Double {
     if (rows.isEmpty()) return 0.0
     val averageDifference = rows.sumOf { it.difference } / rows.size
     return (100 - averageDifference).coerceIn(0.0, 100.0)
 }
 
 @Composable
-private fun OverallScoreCard(phases: List<List<AngleComparison>>) {
+private fun OverallScoreCard(
+    phases: List<List<PhaseAngleComparison>>,
+    modifier: Modifier = Modifier,
+) {
     val rows = phases.flatten()
     val averageDifference = if (rows.isEmpty()) 0.0 else rows.sumOf { it.difference } / rows.size
     val match = (100 - averageDifference).coerceIn(0.0, 100.0)
 
-    SectionCard {
+    SectionCard(modifier = modifier) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -178,8 +196,8 @@ private fun OverallScoreCard(phases: List<List<AngleComparison>>) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Average difference: ${Formatting.degrees(averageDifference)} across " +
-                    "${rows.size} angles",
+                "Average phase difference: ${Formatting.degrees(averageDifference)} across " +
+                    "${rows.size} angles (1% per degree off pro, ±2-frame window)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -191,18 +209,27 @@ private fun OverallScoreCard(phases: List<List<AngleComparison>>) {
 @Composable
 private fun PhaseCard(
     phase: String,
-    rows: List<AngleComparison>,
+    rows: List<PhaseAngleComparison>,
     expanded: Boolean,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val match = matchPercent(rows)
 
-    SectionCard {
+    SectionCard(modifier = modifier) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onToggle),
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    }
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (expanded) "Collapse" else "Expand",
+                        onClick = onToggle,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -220,7 +247,7 @@ private fun PhaseCard(
                 }
                 Icon(
                     if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -259,7 +286,7 @@ private fun PhaseCard(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.HeaderCell(
+private fun RowScope.HeaderCell(
     text: String,
     weight: Float,
     align: TextAlign = TextAlign.Start,
@@ -274,7 +301,7 @@ private fun androidx.compose.foundation.layout.RowScope.HeaderCell(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.BodyCell(
+private fun RowScope.BodyCell(
     text: String,
     weight: Float,
     align: TextAlign = TextAlign.Start,

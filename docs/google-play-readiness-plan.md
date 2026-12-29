@@ -31,15 +31,14 @@ marked ✅ below; the rest are still open exactly as originally scoped.
 - 🔧 Draft policy content as a single source of truth, following TennisScoring's pattern (`packages/shared/src/legal/privacyPolicy.ts`) of one canonical copy reused everywhere. Given this repo has no shared package, put it in `disc_golf_app/lib/legal/privacy_policy.dart` as plain constants (title/sections/last-updated), so a future web/static page can reuse the same strings if one gets added.
   - Cover: camera/mic/photo access (used locally by default), opt-in training-image uploads to `discflightschool-1.onrender.com` (or user-configured server), the Anthropic API key pass-through and what data leaves the device when it's used, local data retention (what "Clear all training data" does and doesn't clear — it's local-only, uploaded copies persist server-side), and a contact method.
 - 🔧 Add an in-app screen, `lib/screens/settings/privacy_policy_screen.dart`, rendering those constants, and link to it from `training_settings_screen.dart` (or a new general Settings/About entry if one gets added — see 4.1).
-- 🧑‍⚖️ Decide and stand up a **public URL** for the policy (required for the Play Console field, separate from the in-app screen). Options, cheapest first:
-  1. A static page served by the existing FastAPI server (`server/training_server/app.py` already has unauthenticated `GET` routes — add `GET /privacy` returning the same text as HTML).
-  2. GitHub Pages off this repo.
-  - This step needs an owner decision (which hosting option) before it can be implemented; flagging rather than picking one, since it affects the server's threat surface differently.
+- 🧑‍⚖️ Stand up a **public URL** for the policy (required for the Play Console field, separate from the in-app screen):
+  - **GitHub Pages off this repo** (or another static host serving `docs/privacy-policy.md`). *(Historical note: the FastAPI `server/training_server/app.py` option originally listed here was removed along with `server/` in PR #83 / `01c1437`.)*
+  - GitHub Pages is currently disabled on the repository and must be enabled by the owner.
 - 🧑‍⚖️ Enter the chosen URL into Play Console → App Content → Privacy Policy (Console access, not code).
 
-### 1.2 Complete the Data Safety form — still open (Play Console)
-- 🧑‍⚖️ Play Console UI task, not a code change. Use the "Data Safety Form Declarations" section of the audit report as the answer key (Photos/Videos — collected, app functionality purpose; Audio — collected, justified by RECORD_AUDIO; no account/identity data). The audit also listed search terms shared with Anthropic through AI Search; that feature has been removed, and knowledge base questions never leave the device, so there is no search-term sharing to declare.
-- 🔧 Optional but recommended: turn that same answer key into a short `docs/data-safety-answers.md` checklist so it's reproducible on every future Data Safety re-certification (Play requires periodic reconfirmation), and stays in sync automatically if a future PR adds a new data flow (add a rule of thumb: "new `http`/API call touching user content → update this doc").
+### 1.2 Complete the Data Safety form — ✅ answer key documented (`docs/data-safety-answers.md`), 🧑‍⚖️ Play Console submission still open
+- ✅ `docs/data-safety-answers.md` now captures the reproducible, Kotlin-era Play Console Data Safety answer key (superseding the Flutter-era `RECORD_AUDIO` and training-upload notes below: the current native Android app has no `RECORD_AUDIO` permission, no accounts, and no first-party uploads; only Google ML Kit's built-in technical diagnostics and app-scoped installation ID via Google Play Services require declaration).
+- 🧑‍⚖️ Play Console UI task, not a code change: enter the answers from `docs/data-safety-answers.md` into Play Console → App Content → Data safety, and keep `docs/data-safety-answers.md`, `PrivacyPolicy.kt`, and `docs/privacy-policy.md` updated together whenever a PR introduces a network call, SDK, or permission touching user content.
 
 ---
 
@@ -51,9 +50,9 @@ marked ✅ below; the rest are still open exactly as originally scoped.
 - 🧪 Needs a Flutter/Android toolchain to confirm the app still builds and runs correctly at API 35 — not verifiable in this analysis environment; should be the first thing checked once a toolchain is available.
 
 ### 2.2 Signed release `.aab` CI pipeline — ✅ workflow exists, 🔑 secrets still needed
-- **Status:** `.github/workflows/release-build.yml` has a manual `signed-bundle` job that signs `app-release.aab` with the upload key. It needs the `RELEASE_*` and `ROBOFLOW_API_KEY` repository secrets listed in `README.md`. The Flutter-era steps that follow are kept for the record.
+- **Status:** `.github/workflows/release-build.yml` has a manual `signed-bundle` job (restricted to `refs/heads/main`, gated behind the `production` GitHub Environment, running `:core:test`, `:app:testDebugUnitTest`, `:app:lintRelease`, and `:app:bundleRelease`, and uploading `app-release.aab` plus R8 `mapping.txt`). It needs only the four `RELEASE_*` secrets listed in `README.md` (stored in the `production` environment); `ROBOFLOW_API_KEY` (along with legacy `CLIENT_API_KEY`, `DOCKERHUB_TOKEN`, and `DOCKERHUB_USERNAME`) is unused and should be deleted. The Flutter-era steps that follow are kept for the record.
 - 🔧 Add `.github/workflows/release.yml` (or extend `build.yml` with a second job) that runs `flutter build appbundle --release`, decoding a base64-encoded keystore from a GitHub secret into `android/app/upload-keystore.jks` and writing `android/key.properties` from secrets before the build step (mirrors what the existing `key.properties` Gradle guard already expects).
-- 🔑 **Needs the owner to generate a real upload keystore** (`keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`) and add it plus its passwords as GitHub Actions secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `ANDROID_STORE_PASSWORD`). This can't be generated on the app's behalf — a lost/regenerated keystore breaks the ability to publish updates to an already-live app, so this has to be created and custodied by the owner, not by an agent.
+- 🔑 **Needs the owner to generate a real upload keystore** (`keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`) and add it plus its passwords to the `production` GitHub Environment as secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`). This can't be generated on the app's behalf — a lost/regenerated keystore breaks the ability to publish updates to an already-live app, so this has to be created and custodied by the owner, not by an agent.
 - 🔧 Document the secret names and setup steps in `README.md` or `SETUP.md` (if one gets added) once the workflow exists, so the process is repeatable.
 
 ### 2.3 `android:allowBackup="false"` — ✅ done
@@ -96,3 +95,15 @@ marked ✅ below; the rest are still open exactly as originally scoped.
 7. **Needs a toolchain/device:** 2.4 (camera permission verification), final QA pass from the original report's checklist.
 
 Items 1–3 (and 3.2/3.3, which are equally dependency-free) can be implemented directly in this repo without any input from you. Say the word and I'll start on those; items 4–7 need a decision or credentials only you can provide.
+
+---
+
+## Owner GitHub Governance Checklist (`AUD-35`)
+
+The following repository administration steps require GitHub owner permissions and cannot be applied by automated code changes:
+
+1. **Protect `main` branch** (Settings → Branches / Rulesets): require pull requests before merging, block force pushes and branch deletion, and require the `Android Tests` (`Unit tests`, `Android Lint`), `Build APK` (`build-apk`), and `Release Build` (`release-build-check`) status checks to pass.
+2. **Enable repository security & hygiene settings** (Settings → Code security & General): enable **Secret scanning**, **Push protection**, and **Automatically delete head branches** (`delete_branch_on_merge`).
+3. **Delete the 4 orphaned legacy repository secrets** (Settings → Secrets and variables → Actions): remove `CLIENT_API_KEY`, `DOCKERHUB_TOKEN`, `DOCKERHUB_USERNAME`, and `ROBOFLOW_API_KEY` (no workflow reads them).
+4. **Create the `production` GitHub Environment and provision release signing secrets** (Settings → Environments → `production`): restrict deployments to the `main` branch (optionally with required reviewers), and add `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`.
+5. **Enable GitHub Pages** (Settings → Pages) to serve `docs/privacy-policy.md` at a public URL, then paste that URL into Google Play Console → App Content → Privacy Policy.

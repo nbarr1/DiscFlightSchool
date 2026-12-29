@@ -1,39 +1,120 @@
 package com.discflightschool.app.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.discflightschool.core.baseline.ProBaselineDatabase
+import com.discflightschool.core.data.KeyValueStore
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.ThrowTypes
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * The clip being worked on and everything measured from it.
  *
  * Form Coach is several screens deep — trim, then mark, then analyse, then
  * compare — all operating on one video. Passing a whole analysis through
- * navigation arguments would mean
- * serializing it at every step; holding it here keeps the routes to plain
- * identifiers and keeps a back-navigation from discarding work.
+ * navigation arguments would mean serializing it at every step; holding it here
+ * keeps the routes to plain identifiers and keeps a back-navigation from
+ * discarding work.
  *
- * Compose snapshot state, so reading any field in a composable subscribes it to
- * changes.
+ * Lightweight draft metadata (`formVideoPath`, trim bounds, phase marks, pro
+ * selection, throw type, handedness, verification step) is persisted to [store]
+ * when provided so process death does not wipe out an in-progress clip setup.
  */
-class WorkbenchState {
+class WorkbenchState(private val store: KeyValueStore? = null) {
 
-    // ── Form Coach ───────────────────────────────────────────────────────
+    // ── Persisted Form Coach Draft ───────────────────────────────────────
 
-    var formVideoPath by mutableStateOf<String?>(null)
-    var proPlayer by mutableStateOf<String?>(null)
-    var throwType by mutableStateOf(ThrowTypes.BACKHAND)
-    var isLeftHanded by mutableStateOf(false)
+    private val _formVideoPath = mutableStateOf<String?>(null)
+    var formVideoPath: String?
+        get() = _formVideoPath.value
+        set(value) {
+            _formVideoPath.value = value
+            persistDraftIfEnabled()
+        }
+
+    private val _proPlayer = mutableStateOf<String?>(null)
+    var proPlayer: String?
+        get() = _proPlayer.value
+        set(value) {
+            _proPlayer.value = value
+            persistDraftIfEnabled()
+        }
+
+    private val _throwType = mutableStateOf(ThrowTypes.BACKHAND)
+    var throwType: String
+        get() = _throwType.value
+        set(value) {
+            _throwType.value = value
+            persistDraftIfEnabled()
+        }
+
+    private val _isLeftHanded = mutableStateOf(false)
+    var isLeftHanded: Boolean
+        get() = _isLeftHanded.value
+        set(value) {
+            _isLeftHanded.value = value
+            persistDraftIfEnabled()
+        }
 
     /** The analysed range of the clip, in milliseconds from the start of the file. */
-    var analysisStartMs by mutableStateOf(0L)
-    var analysisEndMs by mutableStateOf(0L)
-    var analysisFrameCount by mutableStateOf(0)
+    private val _analysisStartMs = mutableLongStateOf(0L)
+    var analysisStartMs: Long
+        get() = _analysisStartMs.longValue
+        set(value) {
+            _analysisStartMs.longValue = value
+            persistDraftIfEnabled()
+        }
+
+    private val _analysisEndMs = mutableLongStateOf(0L)
+    var analysisEndMs: Long
+        get() = _analysisEndMs.longValue
+        set(value) {
+            _analysisEndMs.longValue = value
+            persistDraftIfEnabled()
+        }
+
+    private val _analysisFrameCount = mutableIntStateOf(0)
+    var analysisFrameCount: Int
+        get() = _analysisFrameCount.intValue
+        set(value) {
+            _analysisFrameCount.intValue = value
+            persistDraftIfEnabled()
+        }
 
     /** Phase name to the frame index the user marked it at. */
-    var phaseFrameIndices by mutableStateOf<Map<String, Int>>(emptyMap())
+    private val _phaseFrameIndices = mutableStateOf<Map<String, Int>>(emptyMap())
+    var phaseFrameIndices: Map<String, Int>
+        get() = _phaseFrameIndices.value
+        set(value) {
+            _phaseFrameIndices.value = value
+            persistDraftIfEnabled()
+        }
+
+    /** Current step in the post-analysis phase verification flow (`-1` when inactive). */
+    private val _verificationIndex = mutableIntStateOf(-1)
+    var verificationIndex: Int
+        get() = _verificationIndex.intValue
+        set(value) {
+            _verificationIndex.intValue = value
+            persistDraftIfEnabled()
+        }
+
+    // ── Transient Analysis State ─────────────────────────────────────────
 
     var analysis by mutableStateOf<FormAnalysis?>(null)
 
@@ -43,22 +124,172 @@ class WorkbenchState {
     /** Warnings raised while resolving the pro data, for the analysis screen. */
     var proDataWarnings by mutableStateOf<List<String>>(emptyList())
 
+    private var suppressPersist = false
+
+    init {
+        restoreDraft()
+    }
+
+    /** Re-read any persisted clip draft from [store] (for async startup hooks). */
+    fun reloadDraft() {
+        restoreDraft()
+    }
+
     fun startFormSession(
         videoPath: String,
         proPlayer: String?,
         throwType: String,
         isLeftHanded: Boolean,
     ) {
-        formVideoPath = videoPath
-        this.proPlayer = proPlayer
-        this.throwType = throwType
-        this.isLeftHanded = isLeftHanded
-        analysisStartMs = 0
-        analysisEndMs = 0
-        analysisFrameCount = 0
-        phaseFrameIndices = emptyMap()
-        analysis = null
-        proPhaseAngles = emptyMap()
-        proDataWarnings = emptyList()
+        batchPersist {
+            formVideoPath = videoPath
+            this.proPlayer = proPlayer
+            this.throwType = throwType
+            this.isLeftHanded = isLeftHanded
+            analysisStartMs = 0L
+            analysisEndMs = 0L
+            analysisFrameCount = 0
+            phaseFrameIndices = emptyMap()
+            verificationIndex = -1
+            analysis = null
+            proPhaseAngles = emptyMap()
+            proDataWarnings = emptyList()
+        }
+    }
+
+    /** Reset all Form Coach session state and remove any persisted draft. */
+    fun clearFormSession() {
+        batchPersist {
+            formVideoPath = null
+            proPlayer = null
+            throwType = ThrowTypes.BACKHAND
+            isLeftHanded = false
+            analysisStartMs = 0L
+            analysisEndMs = 0L
+            analysisFrameCount = 0
+            phaseFrameIndices = emptyMap()
+            verificationIndex = -1
+            analysis = null
+            proPhaseAngles = emptyMap()
+            proDataWarnings = emptyList()
+        }
+    }
+
+    /** Remap throw-specific phase keys (`reach_back` <-> `wind_up`) for [newThrowType]. */
+    fun remapPhaseKeysForThrowType(newThrowType: String) {
+        val remapped = ProBaselineDatabase.remapPhaseFrameIndices(phaseFrameIndices, newThrowType)
+        if (remapped != phaseFrameIndices) {
+            phaseFrameIndices = remapped
+        }
+    }
+
+    /** Update [throwType] and remap phase keys in a single draft write. */
+    fun setThrowTypeWithPhaseRemap(newThrowType: String) {
+        batchPersist {
+            throwType = newThrowType
+            val remapped = ProBaselineDatabase.remapPhaseFrameIndices(phaseFrameIndices, newThrowType)
+            if (remapped != phaseFrameIndices) {
+                phaseFrameIndices = remapped
+            }
+        }
+    }
+
+    private inline fun batchPersist(block: () -> Unit) {
+        val wasSuppressed = suppressPersist
+        suppressPersist = true
+        try {
+            block()
+        } finally {
+            suppressPersist = wasSuppressed
+        }
+        persistDraftIfEnabled()
+    }
+
+    private fun persistDraftIfEnabled() {
+        if (suppressPersist) return
+        val backingStore = store ?: return
+        val path = _formVideoPath.value
+        if (path.isNullOrBlank()) {
+            backingStore.remove(DRAFT_KEY)
+            return
+        }
+        val payload = buildJsonObject {
+            put("formVideoPath", JsonPrimitive(path))
+            put("proPlayer", _proPlayer.value?.let(::JsonPrimitive) ?: JsonNull)
+            put("throwType", JsonPrimitive(_throwType.value))
+            put("isLeftHanded", JsonPrimitive(_isLeftHanded.value))
+            put("analysisStartMs", JsonPrimitive(_analysisStartMs.longValue))
+            put("analysisEndMs", JsonPrimitive(_analysisEndMs.longValue))
+            put("analysisFrameCount", JsonPrimitive(_analysisFrameCount.intValue))
+            put(
+                "phaseFrameIndices",
+                JsonObject(_phaseFrameIndices.value.mapValues { JsonPrimitive(it.value) }),
+            )
+            put("verificationIndex", JsonPrimitive(_verificationIndex.intValue))
+        }
+        backingStore.putString(DRAFT_KEY, payload.toString())
+    }
+
+    private fun restoreDraft() {
+        val backingStore = store ?: return
+        val raw = backingStore.getString(DRAFT_KEY) ?: return
+        val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        if (obj == null) {
+            backingStore.remove(DRAFT_KEY)
+            return
+        }
+
+        val videoPath = obj["formVideoPath"]?.asNonBlankStringOrNull()
+        if (videoPath == null || !File(videoPath).isFile) {
+            backingStore.remove(DRAFT_KEY)
+            return
+        }
+
+        val parsedThrowType = obj["throwType"]?.asNonBlankStringOrNull()
+            ?.takeIf { it == ThrowTypes.BACKHAND || it == ThrowTypes.FOREHAND }
+            ?: ThrowTypes.BACKHAND
+        val parsedPhases = (obj["phaseFrameIndices"] as? JsonObject)
+            ?.entries
+            ?.mapNotNull { (key, value) ->
+                val index = (value as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
+                    ?: return@mapNotNull null
+                key to index
+            }
+            ?.toMap()
+            ?: emptyMap()
+
+        suppressPersist = true
+        try {
+            _formVideoPath.value = videoPath
+            _proPlayer.value = obj["proPlayer"]?.asNonBlankStringOrNull()
+            _throwType.value = parsedThrowType
+            _isLeftHanded.value = (obj["isLeftHanded"] as? JsonPrimitive)?.booleanOrNull ?: false
+            _analysisStartMs.longValue =
+                ((obj["analysisStartMs"] as? JsonPrimitive)?.longOrNull ?: 0L).coerceAtLeast(0L)
+            _analysisEndMs.longValue =
+                ((obj["analysisEndMs"] as? JsonPrimitive)?.longOrNull ?: 0L).coerceAtLeast(0L)
+            _analysisFrameCount.intValue =
+                ((obj["analysisFrameCount"] as? JsonPrimitive)?.intOrNull ?: 0).coerceAtLeast(0)
+            _phaseFrameIndices.value = parsedPhases
+            _verificationIndex.intValue =
+                ((obj["verificationIndex"] as? JsonPrimitive)?.intOrNull ?: -1).coerceAtLeast(-1)
+        } finally {
+            suppressPersist = false
+        }
+    }
+
+    companion object {
+        const val DRAFT_KEY = "workbench_draft"
+
+        private val json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+
+        private fun JsonElement.asNonBlankStringOrNull(): String? {
+            val primitive = this as? JsonPrimitive ?: return null
+            if (primitive is JsonNull || !primitive.isString) return null
+            return primitive.content.takeIf { it.isNotBlank() }
+        }
     }
 }

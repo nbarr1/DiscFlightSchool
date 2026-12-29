@@ -17,9 +17,12 @@ object Formatting {
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm")
 
     /** "Today 14:32", "Yesterday", or a plain date for anything older. */
-    fun relativeDate(instant: Instant, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun relativeDate(
+        instant: Instant,
+        zone: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zone),
+    ): String {
         val date = instant.atZone(zone)
-        val today = LocalDate.now(zone)
         return when (date.toLocalDate()) {
             today -> "Today ${timeFormatter.format(date)}"
             today.minusDays(1) -> "Yesterday"
@@ -75,10 +78,10 @@ object Formatting {
 
     /** Duration as m:ss, the form video scrubbers' readout. */
     fun clock(millis: Long): String {
-        val totalSeconds = millis / 1000
+        val totalSeconds = millis.coerceAtLeast(0L) / 1000
         val minutes = totalSeconds / 60
         val seconds = totalSeconds % 60
-        return "%d:%02d".format(minutes, seconds)
+        return "%d:%02d".format(Locale.US, minutes, seconds)
     }
 
     /** A phase name from the pro database, in sentence case. */

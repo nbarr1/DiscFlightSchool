@@ -20,23 +20,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SportsGolf
-import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -78,8 +81,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AppTopBar
+import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.LabeledRow
-import com.discflightschool.app.ui.components.LoadingState
 import com.discflightschool.app.ui.components.SectionCard
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.core.model.DiscLists
@@ -113,7 +116,13 @@ fun PlayRoundScreen(
     val activeRound = round
     if (activeRound == null || currentPlayer == null) {
         Scaffold(topBar = { AppTopBar(title = "Round", onBack = onBack) }) { padding ->
-            LoadingState("No active round", Modifier.padding(padding))
+            EmptyState(
+                icon = Icons.Default.SportsGolf,
+                title = "No active round",
+                message = "Start a new scored round from Disc Roulette.",
+                modifier = Modifier.padding(padding),
+                action = { Button(onClick = onBack) { Text("Back") } },
+            )
         }
         return
     }
@@ -121,8 +130,8 @@ fun PlayRoundScreen(
     val roundState = container.roundPlayState.also { it.attach(activeRound) }
     var holeNumber by roundState.holeNumber
     var isSpinning by remember { mutableStateOf(false) }
-    var isPutting by remember { mutableStateOf(false) }
-    var challenge by remember { mutableStateOf<RouletteResult?>(null) }
+    var isPutting by roundState.isPutting
+    var challenge by roundState.challenge
     var showUndoDialog by remember { mutableStateOf(false) }
     val rotation = remember { Animatable(0f) }
     val reduceMotion = rememberReduceMotion()
@@ -269,11 +278,11 @@ fun PlayRoundScreen(
         topBar = {
             AppTopBar(title = "Hole $holeNumber", onBack = onBack) {
                 IconButton(onClick = onOpenScorecard) {
-                    Icon(Icons.Default.ReceiptLong, contentDescription = "Scorecard")
+                    Icon(Icons.AutoMirrored.Filled.ReceiptLong, contentDescription = "Scorecard")
                 }
                 if (activeRound.scores.isNotEmpty()) {
                     IconButton(onClick = { showUndoDialog = true }) {
-                        Icon(Icons.Default.Undo, contentDescription = "Undo last score")
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo last score")
                     }
                 }
             }
@@ -356,7 +365,7 @@ fun PlayRoundScreen(
                         )
                         Spacer(Modifier.height(24.dp))
                         Button(onClick = { advance() }) {
-                            Icon(Icons.Default.ArrowForward, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 if (holeNumber < activeRound.coursePars.size) {
@@ -374,33 +383,32 @@ fun PlayRoundScreen(
 
                 SectionCard(title = "Current player", accent = AppColors.Warning) {
                     ExposedDropdownMenuBox(
-                        expanded = playerMenuExpanded,
-                        onExpandedChange = { playerMenuExpanded = it },
+                        expanded = playerMenuExpanded && !isSpinning,
+                        onExpandedChange = { if (!isSpinning) playerMenuExpanded = it },
                     ) {
                         OutlinedTextField(
                             value = selectedPlayer,
                             onValueChange = {},
                             readOnly = true,
+                            enabled = !isSpinning,
                             trailingIcon = {
-                                ExposedDropdownMenuDefaults.TrailingIcon(playerMenuExpanded)
+                                ExposedDropdownMenuDefaults.TrailingIcon(playerMenuExpanded && !isSpinning)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(),
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                         )
                         ExposedDropdownMenu(
-                            expanded = playerMenuExpanded,
+                            expanded = playerMenuExpanded && !isSpinning,
                             onDismissRequest = { playerMenuExpanded = false },
                         ) {
                             remainingPlayers.forEach { player ->
                                 DropdownMenuItem(
                                     text = { Text(player) },
                                     onClick = {
-                                        // Park the current player's throws before
+                                        // Park the selected player's throws before
                                         // switching, so nothing is lost.
-                                        currentPlayer?.let {
-                                            playerThrows[it] = currentThrows.toList()
-                                        }
+                                        playerThrows[selectedPlayer] = currentThrows.toList()
                                         scoring.setCurrentPlayer(player)
                                         currentThrows.clear()
                                         currentThrows.addAll(playerThrows[player].orEmpty())
@@ -429,7 +437,7 @@ fun PlayRoundScreen(
                                 )
                                 TextButton(onClick = { currentThrows.removeLastOrNull() }) {
                                     Icon(
-                                        Icons.Default.Undo,
+                                        Icons.AutoMirrored.Filled.Undo,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -446,8 +454,16 @@ fun PlayRoundScreen(
                 Spacer(Modifier.height(16.dp))
 
                 SectionCard {
+                    val switchEnabled = challenge == null && !isSpinning
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = isPutting,
+                                enabled = switchEnabled,
+                                role = Role.Switch,
+                                onValueChange = { isPutting = it },
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -477,10 +493,8 @@ fun PlayRoundScreen(
                         }
                         Switch(
                             checked = isPutting,
-                            // Switching mid-challenge would change the spin the
-                            // player is already committed to.
-                            enabled = challenge == null,
-                            onCheckedChange = { isPutting = it },
+                            enabled = switchEnabled,
+                            onCheckedChange = null,
                         )
                     }
                 }
@@ -554,7 +568,7 @@ fun PlayRoundScreen(
                             onClick = { recordThrow() },
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Default.ArrowForward, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text("Next throw")
                         }

@@ -1,16 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Defense-in-depth alongside ServerUris' own scheme allow-list (HTTPS
-  everywhere, plaintext HTTP only for localhost/127.0.0.1/::1 during local
-  server development). This blocks plaintext HTTP for every other destination
-  at the OS level, in case a dependency (ML Kit, TensorFlow Lite, Media3) ever
-  makes a stray request outside that guarded path.
+  Block all plaintext HTTP traffic in release builds. The app runs offline with
+  no backend server; HTTPS remains enforced if a dependency makes a request.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">::1</domain>
-    </domain-config>
 </network-security-config>

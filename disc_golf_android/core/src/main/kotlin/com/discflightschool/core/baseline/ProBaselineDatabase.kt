@@ -1,6 +1,7 @@
 package com.discflightschool.core.baseline
 
 import com.discflightschool.core.model.ThrowTypes
+import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -171,8 +172,17 @@ class ProBaselineDatabase(private val root: JsonObject) {
         val n = stats["n"]?.toInt()
 
         val meanDisplay = format1(convertAngle(jsonKey, mean))
-        val minDisplay = min?.let { format1(convertAngle(jsonKey, it)) } ?: "?"
-        val maxDisplay = max?.let { format1(convertAngle(jsonKey, it)) } ?: "?"
+        val convertedMin = min?.let { convertAngle(jsonKey, it) }
+        val convertedMax = max?.let { convertAngle(jsonKey, it) }
+        val (low, high) = if (convertedMin != null && convertedMax != null) {
+            minOf(convertedMin, convertedMax) to maxOf(convertedMin, convertedMax)
+        } else if (jsonKey == "trunk_lateral_tilt_deg") {
+            convertedMax to convertedMin
+        } else {
+            convertedMin to convertedMax
+        }
+        val minDisplay = low?.let { format1(it) } ?: "?"
+        val maxDisplay = high?.let { format1(it) } ?: "?"
 
         return buildString {
             append("Pro mean: $meanDisplay°")
@@ -204,7 +214,7 @@ class ProBaselineDatabase(private val root: JsonObject) {
         val mean = stats["mean"] ?: return null
         val sd = stats["sd"] ?: return null
         if (sd == 0.0) return null
-        return (userAngle - convertAngle(jsonKey, mean)) / sd
+        return (comparableAngle(appAngleKey, userAngle) - convertAngle(jsonKey, mean)) / sd
     }
 
     /**
@@ -323,6 +333,36 @@ class ProBaselineDatabase(private val root: JsonObject) {
          */
         fun convertAngle(jsonKey: String, raw: Double): Double =
             if (jsonKey == "trunk_lateral_tilt_deg") 90.0 - raw else raw
+
+        /**
+         * Converts a measured app angle into the convention used by [ProBaselineDatabase]
+         * comparisons. `xFactor` is stored signed (`AngleCalculator.xFactor3D`) to preserve
+         * rotation direction, whereas all pro baseline `x_factor_deg` values are unsigned
+         * magnitudes (`>= 0`).
+         */
+        fun comparableAngle(appAngleKey: String, value: Double): Double =
+            if (appAngleKey == "xFactor") abs(value) else value
+
+        /**
+         * Remaps the opening-phase key (`reach_back` <-> `wind_up`) when switching
+         * throw type so marked phase indices stay aligned with [phaseNames].
+         */
+        fun remapPhaseFrameIndices(
+            indices: Map<String, Int>,
+            toThrowType: String,
+        ): Map<String, Int> {
+            val (fromKey, toKey) = when (toThrowType) {
+                ThrowTypes.BACKHAND -> "wind_up" to "reach_back"
+                ThrowTypes.FOREHAND -> "reach_back" to "wind_up"
+                else -> return indices
+            }
+            if (fromKey !in indices || toKey in indices) return indices
+            return buildMap {
+                for ((key, frame) in indices) {
+                    put(if (key == fromKey) toKey else key, frame)
+                }
+            }
+        }
 
         private fun format1(value: Double) = String.format(java.util.Locale.US, "%.1f", value)
 

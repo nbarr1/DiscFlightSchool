@@ -35,6 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Button
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.Role
+import com.discflightschool.app.ui.components.EmptyState
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -58,6 +64,7 @@ fun CategoryScreen(
 ) {
     val container = LocalAppContainer.current
     val repository = container.knowledgeBaseRepository
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { repository.load() }
 
@@ -65,11 +72,29 @@ fun CategoryScreen(
     // this screen composes before the content is parsed, and a plain read would
     // leave it on "Loading..." for good.
     val content by repository.content.collectAsStateWithLifecycle()
+    val isLoaded by repository.isLoaded.collectAsStateWithLifecycle()
+    val loadError by repository.loadError.collectAsStateWithLifecycle()
 
     val category = content.categories.firstOrNull { it.id == categoryId }
     if (category == null) {
         Scaffold(topBar = { AppTopBar(title = "Category", onBack = onBack) }) { padding ->
-            LoadingState("Loading...", Modifier.padding(padding))
+            when {
+                loadError != null -> EmptyState(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = "Couldn't load category",
+                    message = loadError.orEmpty(),
+                    modifier = Modifier.padding(padding),
+                    action = { Button(onClick = { scope.launch { repository.load() } }) { Text("Retry") } },
+                )
+                isLoaded -> EmptyState(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = "Category not found",
+                    message = "This topic is no longer in the library.",
+                    modifier = Modifier.padding(padding),
+                    action = { Button(onClick = onBack) { Text("Back") } },
+                )
+                else -> LoadingState("Loading...", Modifier.padding(padding))
+            }
         }
         return
     }
@@ -99,6 +124,7 @@ fun CategoryScreen(
                         tip.sourceIds.firstOrNull()?.let { repository.study(it)?.citation }
                     },
                     selectedArticleId = if (twoPane) selectedArticleId else null,
+                    twoPane = twoPane,
                     onOpenArticle = { id ->
                         if (twoPane) selectedArticleId = id else onOpenArticle(id)
                     },
@@ -149,6 +175,7 @@ private fun CategoryContent(
     accent: Color,
     citationFor: (KBArticle) -> String?,
     selectedArticleId: String?,
+    twoPane: Boolean,
     onOpenArticle: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -191,7 +218,13 @@ private fun CategoryContent(
             )
             Spacer(Modifier.height(8.dp))
             faqs.forEach { faq ->
-                FaqRow(faq, accent, selected = faq.id == selectedArticleId) { onOpenArticle(faq.id) }
+                FaqRow(
+                    article = faq,
+                    accent = accent,
+                    selected = faq.id == selectedArticleId,
+                    twoPane = twoPane,
+                    onClick = { onOpenArticle(faq.id) },
+                )
                 Spacer(Modifier.height(4.dp))
             }
         }
@@ -201,15 +234,25 @@ private fun CategoryContent(
 }
 
 @Composable
-private fun FaqRow(article: KBArticle, accent: Color, selected: Boolean, onClick: () -> Unit) {
+private fun FaqRow(
+    article: KBArticle,
+    accent: Color,
+    selected: Boolean,
+    twoPane: Boolean,
+    onClick: () -> Unit,
+) {
     Surface(
         color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        val clickModifier = if (twoPane) {
+            Modifier.selectable(selected = selected, onClick = onClick)
+        } else {
+            Modifier.clickable(role = Role.Button, onClick = onClick)
+        }
         Row(
-            modifier = Modifier
-                .selectable(selected = selected, onClick = onClick)
+            modifier = clickModifier
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -229,15 +272,34 @@ private fun FaqRow(article: KBArticle, accent: Color, selected: Boolean, onClick
 fun ArticleDetailScreen(articleId: String, onBack: () -> Unit) {
     val container = LocalAppContainer.current
     val repository = container.knowledgeBaseRepository
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) { repository.load() }
 
     val content by repository.content.collectAsStateWithLifecycle()
+    val isLoaded by repository.isLoaded.collectAsStateWithLifecycle()
+    val loadError by repository.loadError.collectAsStateWithLifecycle()
 
     val article = content.articles.firstOrNull { it.id == articleId }
     if (article == null) {
         Scaffold(topBar = { AppTopBar(title = "FAQ", onBack = onBack) }) { padding ->
-            LoadingState("Loading...", Modifier.padding(padding))
+            when {
+                loadError != null -> EmptyState(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = "Couldn't load answer",
+                    message = loadError.orEmpty(),
+                    modifier = Modifier.padding(padding),
+                    action = { Button(onClick = { scope.launch { repository.load() } }) { Text("Retry") } },
+                )
+                isLoaded -> EmptyState(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = "Article not found",
+                    message = "This answer is no longer in the library.",
+                    modifier = Modifier.padding(padding),
+                    action = { Button(onClick = onBack) { Text("Back") } },
+                )
+                else -> LoadingState("Loading...", Modifier.padding(padding))
+            }
         }
         return
     }

@@ -4,33 +4,52 @@ import com.discflightschool.core.model.RouletteResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 /** Disc Roulette spins, newest first, capped at [MAX_ENTRIES]. */
-class RouletteHistoryRepository(private val store: KeyValueStore) {
+class RouletteHistoryRepository(
+    private val store: KeyValueStore,
+    autoLoad: Boolean = true,
+) {
+
+    private val writeLock = Any()
 
     private val _history = MutableStateFlow<List<RouletteResult>>(emptyList())
     val history: StateFlow<List<RouletteResult>> = _history.asStateFlow()
 
     init {
-        _history.value = load()
+        if (autoLoad) reload()
+    }
+
+    /** Reload saved roulette spins from the underlying store. */
+    fun reload() {
+        synchronized(writeLock) {
+            _history.value = load()
+        }
     }
 
     fun addResult(result: RouletteResult) {
-        _history.value = (listOf(result) + _history.value).take(MAX_ENTRIES)
-        persist()
+        synchronized(writeLock) {
+            val updated = _history.updateAndGet { current ->
+                (listOf(result) + current).take(MAX_ENTRIES)
+            }
+            persist(updated)
+        }
     }
 
     fun clearHistory() {
-        _history.value = emptyList()
-        persist()
+        synchronized(writeLock) {
+            val updated = _history.updateAndGet { emptyList() }
+            persist(updated)
+        }
     }
 
-    private fun persist() {
-        store.putString(KEY, JsonArray(_history.value.map { it.toJson() }).toString())
+    private fun persist(entries: List<RouletteResult>) {
+        store.putString(KEY, JsonArray(entries.map { it.toJson() }).toString())
     }
 
     private fun load(): List<RouletteResult> {

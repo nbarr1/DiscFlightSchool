@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +47,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AppTopBar
-import com.discflightschool.app.ui.components.LoadingState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.SportsGolf
+import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.SectionCard
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.core.model.HoleScore
@@ -62,7 +63,7 @@ import com.discflightschool.core.model.ScoredRound
  * challenges is a different hole from a 4 taken flat-footed, and the weighted
  * total only makes sense if you can see which one it was.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ScorecardScreen(
     onBack: () -> Unit,
@@ -84,13 +85,20 @@ fun ScorecardScreen(
 
     if (round == null) {
         Scaffold(topBar = { AppTopBar(title = "Scorecard", onBack = onBack) }) { padding ->
-            LoadingState("No round to show", Modifier.padding(padding))
+            EmptyState(
+                icon = Icons.Default.SportsGolf,
+                title = "No round to show",
+                message = "Finish or start a scored round to view its scorecard.",
+                modifier = Modifier.padding(padding),
+                action = { Button(onClick = onBack) { Text("Back") } },
+            )
         }
         return
     }
 
     fun finish() {
         scoring.clearCurrentRound()
+        container.roundPlayState.clear()
         onFinish()
     }
 
@@ -163,7 +171,11 @@ fun ScorecardScreen(
 
     detailScore?.let { score ->
         ModalBottomSheet(onDismissRequest = { detailScore = null }) {
-            Column(Modifier.padding(20.dp)) {
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+            ) {
                 Text(
                     "Hole ${score.holeNumber} — ${score.strokes} strokes (par ${score.par})",
                     style = MaterialTheme.typography.titleMedium,
@@ -229,6 +241,7 @@ fun ScorecardScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerScorecard(
     round: ScoredRound,
@@ -237,6 +250,7 @@ private fun PlayerScorecard(
 ) {
     val playerScores = round.scores.filter { it.playerName == playerName }
     val scoreToPar = round.rawScoreToPar(playerName)
+    val playedPar = if (round.isComplete) round.totalPar else playerScores.sumOf { it.par }
 
     SectionCard {
         Column(Modifier.fillMaxWidth()) {
@@ -275,17 +289,13 @@ private fun PlayerScorecard(
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(12.dp))
-                LazyVerticalGrid(
-                    // Nine across leaves each tile ~30dp on a phone: too small to
-                    // tap and too narrow for the multiplier. A 48dp minimum fits both.
-                    columns = GridCells.Adaptive(minSize = 48.dp),
-                    modifier = Modifier.heightIn(max = 320.dp),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(playerScores.size) { index ->
-                        val score = playerScores[index]
-                        HoleTile(score) { onHoleClick(score) }
+                    playerScores.forEach { score ->
+                        HoleTile(score, modifier = Modifier.width(56.dp)) { onHoleClick(score) }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -296,7 +306,7 @@ private fun PlayerScorecard(
                 horizontalArrangement = Arrangement.SpaceAround,
             ) {
                 StatColumn("Strokes", "${round.totalRawStrokes(playerName)}")
-                StatColumn("Par", "${round.totalPar}")
+                StatColumn(if (round.isComplete) "Par" else "Thru par", "$playedPar")
                 StatColumn("Score", Formatting.scoreToPar(scoreToPar))
                 if (round.useWeighting) {
                     StatColumn(
@@ -310,13 +320,17 @@ private fun PlayerScorecard(
 }
 
 @Composable
-private fun HoleTile(score: HoleScore, onClick: () -> Unit) {
+private fun HoleTile(
+    score: HoleScore,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val color = scoreColor(score.strokes - score.par)
     // onSurfaceVariant falls to 3.8-4.1:1 on the score tints inside the card;
     // a softened onSurface keeps the labels secondary and above 5:1 on all of them.
     val labelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(4.dp))
             .background(color.copy(alpha = 0.2f))
             .border(1.dp, color, RoundedCornerShape(4.dp))
@@ -325,8 +339,7 @@ private fun HoleTile(score: HoleScore, onClick: () -> Unit) {
                 onClick = onClick,
             )
             .heightIn(min = 48.dp)
-            .padding(vertical = 4.dp)
-            .fillMaxWidth(),
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

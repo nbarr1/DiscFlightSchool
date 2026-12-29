@@ -14,15 +14,17 @@ object KnowledgeSearch {
     private val punctuation = Regex("[^\\w\\s]")
     private val whitespace = Regex("\\s+")
 
-    fun tokenize(text: String): List<String> = text
-        .lowercase()
-        .replace(punctuation, "")
+    private fun normalize(text: String): String =
+        text.lowercase(java.util.Locale.ROOT).replace(punctuation, " ")
+
+    fun tokenize(text: String): List<String> = normalize(text)
+        .trim()
         .split(whitespace)
         .filter { it.length > 2 }
 
     fun countMatches(keywords: List<String>, text: String): Int {
-        val lower = text.lowercase()
-        return keywords.count { lower.contains(it) }
+        val normalized = normalize(text)
+        return keywords.count { normalized.contains(it) }
     }
 
     /**

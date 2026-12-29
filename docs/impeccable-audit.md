@@ -6,7 +6,7 @@ The audit is report-only. It doesn't change any code. The earlier polish pass, r
 
 ## Scope and method
 
-The audit covers the Compose UI in `disc_golf_android/app` (about 30 screens and shared components). The `server/` service has no user interface. There is no `PRODUCT.md` or `DESIGN.md`, so the audit has no recorded audience or brand intent to check against.
+The audit covers the Compose UI in `disc_golf_android/app` (about 30 screens and shared components at the time of the audit). *(Historical note: `server/` and the flight-tracking screens referenced below were subsequently removed in PR #83 / `01c1437`, and `PRODUCT.md` was added at the repository root — see the Fixes applied table below.)* At the time the audit ran, `server/` had no user interface and there was no `PRODUCT.md` or `DESIGN.md`, so the audit had no recorded audience or brand intent to check against.
 
 The audit is from source only. The app wasn't built or run, so nothing here comes from an emulator or a device. Contrast ratios were computed from the hex values in `ui/theme/Theme.kt` with the WCAG 2.x relative-luminance formula. Findings that depend on runtime behavior (keyboard, landscape, font scale) are marked "likely" and need a device check before a fix.
 
@@ -216,7 +216,7 @@ Re-run `/impeccable audit` after the fixes to compare scores.
 
 ## Fixes applied
 
-The fixes listed in the following table were made on the same branch as this report. The app wasn't compiled when they were made, because `disc_golf_android/app/build.gradle.kts` on `main` has lost its Kotlin plugin and dependencies, so CI doesn't compile the app's Kotlin sources. The changed files pass a Kotlin syntax check, but the fixes still need a compile and a device check once a separate fix restores the build.
+The fixes listed in the following table were made on the same branch as this report. At the time they were written, the app had not been compiled locally; note that AGP 9 compiles Kotlin directly without a separate `kotlin-android` plugin, and CI and local Gradle builds compile, lint, and test `:core` and `:app` cleanly (real-device QA remains tracked in `docs/testing.md`).
 
 | Finding | What changed |
 |---|---|

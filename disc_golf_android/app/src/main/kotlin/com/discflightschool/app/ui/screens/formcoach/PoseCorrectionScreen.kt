@@ -5,8 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +23,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
@@ -44,16 +45,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,9 +73,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.components.AppTopBar
-import com.discflightschool.app.ui.components.LoadingState
+import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.SkeletonOverlay
 import com.discflightschool.app.ui.components.VideoWithControls
 import com.discflightschool.app.ui.theme.AppColors
@@ -82,27 +84,10 @@ import com.discflightschool.app.video.FrameExtractor
 import com.discflightschool.app.video.VideoStage
 import com.discflightschool.app.video.rememberPlaybackState
 import com.discflightschool.app.video.rememberVideoPlayer
-import com.discflightschool.core.geometry.Vec2
-import com.discflightschool.core.math.AngleCalculator
 import kotlin.math.roundToInt
-
-/** One step of the guided re-placement, in the order the joints are asked for. */
-private data class PlacementStep(val key: String, val label: String, val side: String)
-
-private val PLACEMENT_SEQUENCE = listOf(
-    PlacementStep("PoseLandmarkType.rightShoulder", "Right shoulder", "R"),
-    PlacementStep("PoseLandmarkType.leftShoulder", "Left shoulder", "L"),
-    PlacementStep("PoseLandmarkType.rightElbow", "Right elbow", "R"),
-    PlacementStep("PoseLandmarkType.leftElbow", "Left elbow", "L"),
-    PlacementStep("PoseLandmarkType.rightWrist", "Right wrist", "R"),
-    PlacementStep("PoseLandmarkType.leftWrist", "Left wrist", "L"),
-    PlacementStep("PoseLandmarkType.rightHip", "Right hip", "R"),
-    PlacementStep("PoseLandmarkType.leftHip", "Left hip", "L"),
-    PlacementStep("PoseLandmarkType.rightKnee", "Right knee", "R"),
-    PlacementStep("PoseLandmarkType.leftKnee", "Left knee", "L"),
-    PlacementStep("PoseLandmarkType.rightAnkle", "Right ankle", "R"),
-    PlacementStep("PoseLandmarkType.leftAnkle", "Left ankle", "L"),
-)
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 
 /**
  * Hand-correction of the detected pose.
@@ -115,6 +100,7 @@ private val PLACEMENT_SEQUENCE = listOf(
  * and interpolated across the frames between corrections, so fixing the four
  * phase frames repairs the whole track rather than four isolated frames.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PoseCorrectionScreen(
     initialFrame: Int,
@@ -130,212 +116,165 @@ fun PoseCorrectionScreen(
 
     if (videoPath == null || source == null || source.frames.isEmpty()) {
         Scaffold(topBar = { AppTopBar(title = "Correct pose", onBack = onBack) }) { padding ->
-            LoadingState("No analysis to correct", Modifier.padding(padding))
+            EmptyState(
+                icon = Icons.Default.Edit,
+                title = "No analysis to correct",
+                message = "Analyze a form video before correcting its pose.",
+                modifier = Modifier.padding(padding),
+            ) {
+                Button(onClick = onBack) { Text("Go back") }
+            }
         }
         return
     }
 
-    // Every gesture here edits landmarks in place. Working on a copy is what
-    // makes Back mean "discard": the shared analysis is only replaced from
-    // applyCorrections, so an abandoned experiment leaves no trace.
-    val analysis = remember(source) { source.deepCopy() }
+    val editor = remember(source, workbench.isLeftHanded) {
+        PoseCorrectionEditor(
+            source = source,
+            initialFrame = initialFrame,
+            isLeftHanded = workbench.isLeftHanded,
+            recalculateAngles = container.postureAnalyzer::recalculateFrameAngles,
+        )
+    }
+    val uiState by editor.state.collectAsStateWithLifecycle()
 
     val player = rememberVideoPlayer(videoPath)
     val playback = rememberPlaybackState(player)
     val startMs = workbench.analysisStartMs
 
-    var currentFrame by remember { mutableIntStateOf(initialFrame.coerceIn(0, analysis.frames.size - 1)) }
     var videoSize by remember { mutableStateOf(Size.Zero) }
-    var selectedLandmark by remember { mutableStateOf<String?>(null) }
-    var moveAllMode by remember { mutableStateOf(false) }
-    var sequentialMode by remember { mutableStateOf(false) }
-    var sequentialStep by remember { mutableIntStateOf(0) }
-    var sequentialReview by remember { mutableStateOf(false) }
     var magnifierAt by remember { mutableStateOf<Offset?>(null) }
-    var frameBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var revision by remember { mutableIntStateOf(0) }
+    var loadedBitmap by remember { mutableStateOf<Pair<Int, Bitmap>?>(null) }
+    var confirmDiscard by remember { mutableStateOf(false) }
 
-    val correctedFrames = remember { mutableStateListOf<Int>() }
-    val corrections = remember { mutableStateMapOf<String, MutableMap<Int, Vec2>>() }
-    val sequentialPlacements = remember { mutableStateMapOf<String, Vec2>() }
+    val labelPaint = remember { SkeletonOverlay.newAngleLabelPaint() }
 
-    LaunchedEffect(Unit) { player.seekTo(startMs + currentFrame * FrameExtractor.POSE_INTERVAL_MS) }
+    LaunchedEffect(Unit) {
+        player.seekTo(startMs + uiState.currentFrame * FrameExtractor.POSE_INTERVAL_MS)
+    }
 
     // Follow playback, except while a correction gesture owns the frame.
     LaunchedEffect(playback.positionMs) {
-        if (magnifierAt != null || sequentialMode) return@LaunchedEffect
+        if (magnifierAt != null || uiState.sequentialMode) return@LaunchedEffect
         val frame = ((playback.positionMs - startMs) / FrameExtractor.POSE_INTERVAL_MS)
             .toInt()
-            .coerceIn(0, analysis.frames.size - 1)
-        if (frame != currentFrame) currentFrame = frame
+            .coerceIn(0, uiState.frames.lastIndex)
+        if (frame != uiState.currentFrame) editor.seekToFrame(frame)
     }
 
     // The magnifier needs real pixels, which the video surface will not hand
     // back, so the frame is decoded separately while a long press is active.
-    LaunchedEffect(magnifierAt != null, currentFrame) {
+    // We never synchronously recycle a bitmap that Compose may still draw; only
+    // an unobserved bitmap decoded on a cancelled effect is recycled directly.
+    LaunchedEffect(magnifierAt != null, uiState.currentFrame) {
         if (magnifierAt == null) {
-            frameBitmap?.recycle()
-            frameBitmap = null
+            loadedBitmap = null
             return@LaunchedEffect
         }
-        if (frameBitmap == null) {
-            frameBitmap = container.frameExtractor.frameBitmapAt(
-                videoPath,
-                startMs + currentFrame * FrameExtractor.POSE_INTERVAL_MS,
-            )
+        val frameIndex = uiState.currentFrame
+        if (loadedBitmap?.first != frameIndex) {
+            val decoded = try {
+                container.frameExtractor.frameBitmapAt(
+                    videoPath,
+                    startMs + frameIndex * FrameExtractor.POSE_INTERVAL_MS,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            }
+            if (decoded != null) {
+                if (currentCoroutineContext().isActive) {
+                    loadedBitmap = frameIndex to decoded
+                } else {
+                    decoded.recycle()
+                }
+            }
         }
     }
 
-    fun recordCorrection(key: String, position: Vec2) {
-        corrections.getOrPut(key) { mutableMapOf() }[currentFrame] = position
-        if (currentFrame !in correctedFrames) correctedFrames += currentFrame
+    DisposableEffect(Unit) {
+        onDispose { loadedBitmap = null }
     }
 
-    fun moveSelectedTo(canvasPosition: Offset) {
-        val key = selectedLandmark ?: return
-        val frame = analysis.frames[currentFrame]
-        val imagePosition = SkeletonOverlay.canvasToImage(canvasPosition, videoSize, frame)
-        frame.keyPoints[key] = imagePosition
-        recordCorrection(key, imagePosition)
-        container.postureAnalyzer.recalculateFrameAngles(frame, workbench.isLeftHanded)
-        revision++
+    fun moveSelectedTo(canvasPosition: Offset, stateSnapshot: PoseCorrectionState, sizeSnapshot: Size) {
+        if (sizeSnapshot.width <= 0f || sizeSnapshot.height <= 0f) return
+        val frame = stateSnapshot.currentFormFrame
+        val imagePosition = SkeletonOverlay.canvasToImage(canvasPosition, sizeSnapshot, frame)
+        editor.moveSelectedToImagePoint(imagePosition)
+    }
+
+    fun moveAllBy(canvasDelta: Offset, stateSnapshot: PoseCorrectionState, sizeSnapshot: Size) {
+        if (sizeSnapshot.width <= 0f || sizeSnapshot.height <= 0f) return
+        val frame = stateSnapshot.currentFormFrame
+        if (frame.keyPoints.isEmpty()) return
+        val origin = SkeletonOverlay.canvasToImage(Offset.Zero, sizeSnapshot, frame)
+        val target = SkeletonOverlay.canvasToImage(canvasDelta, sizeSnapshot, frame)
+        editor.moveAllByImageDelta(target - origin)
     }
 
     // A non-drag route to the same correction: step the selected joint by a
     // few dp per press, so a joint can be fixed without a precise drag.
     fun nudgeSelected(dx: Float, dy: Float) {
-        val key = selectedLandmark ?: return
-        val frame = analysis.frames[currentFrame]
+        val key = uiState.selectedLandmark ?: return
+        val frame = uiState.currentFormFrame
         val point = frame.keyPoints[key] ?: return
         if (videoSize == Size.Zero) return
         val step = with(density) { NUDGE_STEP.toPx() }
         val current = SkeletonOverlay.scalePoint(point, videoSize, frame)
-        moveSelectedTo(current + Offset(dx * step, dy * step))
-    }
-
-    // Selects the next joint the frame has, so a joint can be chosen without
-    // finding it on the video.
-    fun selectNextLandmark() {
-        val present = SkeletonOverlay.ADJUSTABLE_LANDMARKS
-            .filter { it in analysis.frames[currentFrame].keyPoints }
-        if (present.isEmpty()) return
-        val index = present.indexOf(selectedLandmark)
-        selectedLandmark = present[(index + 1) % present.size]
-    }
-
-    fun moveAllBy(canvasDelta: Offset) {
-        val frame = analysis.frames[currentFrame]
-        if (frame.keyPoints.isEmpty() || videoSize == Size.Zero) return
-
-        // Convert the canvas delta into image space by mapping both ends of it.
-        val origin = SkeletonOverlay.canvasToImage(Offset.Zero, videoSize, frame)
-        val target = SkeletonOverlay.canvasToImage(canvasDelta, videoSize, frame)
-        val delta = target - origin
-
-        for (key in frame.keyPoints.keys.toList()) {
-            val moved = frame.keyPoints.getValue(key) + delta
-            frame.keyPoints[key] = moved
-            corrections.getOrPut(key) { mutableMapOf() }[currentFrame] = moved
-        }
-        if (currentFrame !in correctedFrames) correctedFrames += currentFrame
-        container.postureAnalyzer.recalculateFrameAngles(frame, workbench.isLeftHanded)
-        revision++
-    }
-
-    fun applySequentialToFrame() {
-        val frame = analysis.frames[currentFrame]
-        for ((key, position) in sequentialPlacements) {
-            frame.keyPoints[key] = position
-            corrections.getOrPut(key) { mutableMapOf() }[currentFrame] = position
-        }
-        if (currentFrame !in correctedFrames) correctedFrames += currentFrame
-        container.postureAnalyzer.recalculateFrameAngles(frame, workbench.isLeftHanded)
-        revision++
-    }
-
-    fun onSequentialTap(canvasPosition: Offset) {
-        if (sequentialStep >= PLACEMENT_SEQUENCE.size) return
-        val step = PLACEMENT_SEQUENCE[sequentialStep]
-        val frame = analysis.frames[currentFrame]
-        sequentialPlacements[step.key] =
-            SkeletonOverlay.canvasToImage(canvasPosition, videoSize, frame)
-
-        if (sequentialStep < PLACEMENT_SEQUENCE.size - 1) {
-            sequentialStep++
-        } else {
-            sequentialReview = true
-            applySequentialToFrame()
-        }
+        moveSelectedTo(current + Offset(dx * step, dy * step), uiState, videoSize)
     }
 
     fun seekToFrame(frame: Int) {
-        val clamped = frame.coerceIn(0, analysis.frames.size - 1)
-        currentFrame = clamped
+        val clamped = frame.coerceIn(0, uiState.frames.lastIndex)
+        editor.seekToFrame(clamped)
         player.seekTo(startMs + clamped * FrameExtractor.POSE_INTERVAL_MS)
     }
 
-    /**
-     * Interpolate every correction across the frames it spans, then recompute
-     * the angles of the frames whose landmarks moved.
-     *
-     * Frames outside every corrected span keep the angles the analysis
-     * measured: recomputing them from their 2-D landmarks would silently
-     * replace depth-aware angles, and the X-factor, that nobody edited.
-     */
-    fun applyCorrections() {
-        if (corrections.isEmpty()) {
+    fun applyAndExit() {
+        val result = editor.applyCorrections()
+        if (result == null) {
             onBack()
-            return
+        } else {
+            workbench.analysis = result
+            onApplied()
         }
-
-        val changedFrames = sortedSetOf<Int>()
-        for ((landmark, anchors) in corrections) {
-            if (anchors.isEmpty()) continue
-            val interpolated = AngleCalculator.interpolateAnchors(anchors)
-            val first = anchors.keys.min()
-            val last = anchors.keys.max()
-            for (index in first..last) {
-                val position = interpolated[index] ?: continue
-                val frame = analysis.frames.getOrNull(index) ?: continue
-                frame.keyPoints[landmark] = position
-                changedFrames += index
-            }
-        }
-
-        for (index in changedFrames) {
-            container.postureAnalyzer.recalculateFrameAngles(
-                analysis.frames[index],
-                workbench.isLeftHanded,
-            )
-        }
-
-        workbench.analysis = analysis
-        onApplied()
     }
 
-    var confirmDiscard by remember { mutableStateOf(false) }
-
-    // Back steps out one level at a time: out of the guided re-placement
-    // first, then off the screen — asking first when that would throw away
-    // corrections the user has not applied.
     fun leave() {
-        when {
-            sequentialMode -> {
-                sequentialMode = false
-                sequentialReview = false
-                sequentialPlacements.clear()
-            }
-            corrections.isNotEmpty() -> confirmDiscard = true
-            else -> onBack()
+        when (editor.handleBack()) {
+            BackAction.DISMISSED_SEQUENTIAL -> Unit
+            BackAction.CONFIRM_DISCARD -> confirmDiscard = true
+            BackAction.NAVIGATE_BACK -> onBack()
         }
     }
-    BackHandler(enabled = sequentialMode || corrections.isNotEmpty()) { leave() }
+
+    BackHandler(enabled = uiState.sequentialMode || uiState.hasCorrections) { leave() }
+
+    val latestState by rememberUpdatedState(uiState)
+    val latestVideoSize by rememberUpdatedState(videoSize)
+    val latestDensity by rememberUpdatedState(density)
+    val latestPlayer by rememberUpdatedState(player)
+
+    val targetAngles = remember(
+        uiState.currentFrame,
+        uiState.frames.size,
+        workbench.throwType,
+        workbench.phaseFrameIndices,
+        workbench.proPhaseAngles,
+    ) {
+        SkeletonOverlay.resolvePhaseTargets(
+            frameIndex = uiState.currentFrame,
+            frameCount = uiState.frames.size,
+            throwType = workbench.throwType,
+            phaseFrameIndices = workbench.phaseFrameIndices,
+            proPhaseAngles = workbench.proPhaseAngles,
+        )
+    }
 
     Scaffold(
         topBar = {
             AppTopBar(title = "Correct pose", onBack = { leave() }) {
-                if (!sequentialMode) {
-                    TextButton(onClick = { applyCorrections() }) {
+                if (!uiState.sequentialMode) {
+                    TextButton(onClick = { applyAndExit() }) {
                         Icon(
                             Icons.Default.Check,
                             contentDescription = null,
@@ -343,10 +282,10 @@ fun PoseCorrectionScreen(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            if (corrections.isEmpty()) {
+                            if (!uiState.hasCorrections) {
                                 "Done"
                             } else {
-                                "Apply (${correctedFrames.size})"
+                                "Apply (${uiState.correctedFrames.size})"
                             },
                             color = AppColors.Good,
                         )
@@ -368,6 +307,7 @@ fun PoseCorrectionScreen(
                     VideoStage(
                         player = player,
                         modifier = videoModifier,
+                        errorMessage = playback.errorMessage,
                     ) {
                         Box(
                             modifier = Modifier
@@ -375,72 +315,172 @@ fun PoseCorrectionScreen(
                                 .onSizeChanged {
                                     videoSize = Size(it.width.toFloat(), it.height.toFloat())
                                 }
-                                // Correcting joints is by touch; this tells TalkBack
-                                // users what the area is.
                                 .semantics {
                                     contentDescription = "Video frame with the detected pose. " +
                                         "Tap a joint, then drag it, or use Next joint and the arrow buttons."
                                 }
-                                .pointerInput(sequentialMode, sequentialReview, currentFrame) {
-                                    detectTapGestures(
-                                        onTap = { position ->
-                                            val frame = analysis.frames[currentFrame]
-                                            if (sequentialMode && !sequentialReview) {
-                                                onSequentialTap(position)
-                                            } else {
-                                                selectedLandmark = SkeletonOverlay.nearestLandmark(
-                                                    position,
-                                                    videoSize,
-                                                    frame,
-                                                    thresholdPx = JOINT_HIT_RADIUS.toPx(),
-                                                )
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val pointerId = down.id
+                                        try {
+                                            val startState = latestState
+                                            val startSize = latestVideoSize
+                                            if (startSize.width <= 0f || startSize.height <= 0f) {
+                                                waitForUpOrCancellation()
+                                                return@awaitEachGesture
                                             }
-                                        },
-                                        onLongPress = { position ->
-                                            if (sequentialMode) return@detectTapGestures
-                                            player.pause()
-                                            selectedLandmark = SkeletonOverlay.nearestLandmark(
-                                                position,
-                                                videoSize,
-                                                analysis.frames[currentFrame],
-                                                thresholdPx = JOINT_HIT_RADIUS.toPx(),
-                                            )
-                                            magnifierAt = position
-                                        },
-                                    )
-                                }
-                                .pointerInput(moveAllMode, sequentialMode, currentFrame) {
-                                    detectDragGestures(
-                                        onDragEnd = { magnifierAt = null },
-                                        onDragCancel = { magnifierAt = null },
-                                    ) { change, dragAmount ->
-                                        change.consume()
-                                        if (sequentialMode) return@detectDragGestures
-                                        if (moveAllMode) {
-                                            moveAllBy(dragAmount)
-                                        } else {
-                                            if (magnifierAt != null) magnifierAt = change.position
-                                            moveSelectedTo(change.position)
+
+                                            when {
+                                                startState.sequentialMode -> {
+                                                    val up = waitForUpOrCancellation()
+                                                    if (up != null && !latestState.sequentialReview) {
+                                                        val frame = latestState.currentFormFrame
+                                                        val imgPos = SkeletonOverlay.canvasToImage(
+                                                            down.position,
+                                                            latestVideoSize,
+                                                            frame,
+                                                        )
+                                                        editor.onSequentialTap(imgPos)
+                                                    }
+                                                }
+
+                                                startState.moveAllMode -> {
+                                                    var prev = down.position
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        val change = event.changes.firstOrNull { it.id == pointerId }
+                                                            ?: break
+                                                        if (!change.pressed) break
+                                                        val delta = change.position - prev
+                                                        prev = change.position
+                                                        if (delta != Offset.Zero) {
+                                                            change.consume()
+                                                            moveAllBy(delta, latestState, latestVideoSize)
+                                                        }
+                                                    }
+                                                }
+
+                                                else -> {
+                                                    var pointerUp = false
+                                                    var dragStarted = false
+                                                    var currentPos = down.position
+                                                    val slop = viewConfiguration.touchSlop
+
+                                                    val completedBeforeTimeout = withTimeoutOrNull(
+                                                        viewConfiguration.longPressTimeoutMillis,
+                                                    ) {
+                                                        while (true) {
+                                                            val event = awaitPointerEvent()
+                                                            val change = event.changes.firstOrNull {
+                                                                it.id == pointerId
+                                                            }
+                                                            if (change == null || !change.pressed) {
+                                                                pointerUp = true
+                                                                break
+                                                            }
+                                                            currentPos = change.position
+                                                            if ((currentPos - down.position).getDistance() > slop) {
+                                                                dragStarted = true
+                                                                change.consume()
+                                                                break
+                                                            }
+                                                        }
+                                                        true
+                                                    }
+
+                                                    when {
+                                                        pointerUp -> {
+                                                            val nearest = SkeletonOverlay.nearestLandmark(
+                                                                tapPoint = down.position,
+                                                                canvasSize = latestVideoSize,
+                                                                frame = latestState.currentFormFrame,
+                                                                density = latestDensity,
+                                                                threshold = JOINT_HIT_RADIUS,
+                                                            )
+                                                            editor.selectLandmark(nearest)
+                                                        }
+
+                                                        dragStarted -> {
+                                                            if (latestState.selectedLandmark == null) {
+                                                                val nearest = SkeletonOverlay.nearestLandmark(
+                                                                    tapPoint = down.position,
+                                                                    canvasSize = latestVideoSize,
+                                                                    frame = latestState.currentFormFrame,
+                                                                    density = latestDensity,
+                                                                    threshold = JOINT_HIT_RADIUS,
+                                                                )
+                                                                editor.selectLandmark(nearest)
+                                                            }
+                                                            moveSelectedTo(currentPos, editor.state.value, latestVideoSize)
+                                                            while (true) {
+                                                                val event = awaitPointerEvent()
+                                                                val change = event.changes.firstOrNull {
+                                                                    it.id == pointerId
+                                                                } ?: break
+                                                                if (!change.pressed) break
+                                                                change.consume()
+                                                                moveSelectedTo(
+                                                                    change.position,
+                                                                    editor.state.value,
+                                                                    latestVideoSize,
+                                                                )
+                                                            }
+                                                        }
+
+                                                        completedBeforeTimeout == null -> {
+                                                            latestPlayer.pause()
+                                                            val nearest = SkeletonOverlay.nearestLandmark(
+                                                                tapPoint = down.position,
+                                                                canvasSize = latestVideoSize,
+                                                                frame = latestState.currentFormFrame,
+                                                                density = latestDensity,
+                                                                threshold = JOINT_HIT_RADIUS,
+                                                            )
+                                                            editor.selectLandmark(nearest)
+                                                            magnifierAt = currentPos
+                                                            while (true) {
+                                                                val event = awaitPointerEvent()
+                                                                val change = event.changes.firstOrNull {
+                                                                    it.id == pointerId
+                                                                } ?: break
+                                                                if (!change.pressed) break
+                                                                change.consume()
+                                                                magnifierAt = change.position
+                                                                moveSelectedTo(
+                                                                    change.position,
+                                                                    editor.state.value,
+                                                                    latestVideoSize,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } finally {
+                                            magnifierAt = null
                                         }
                                     }
                                 },
                         ) {
-                            // Landmarks are edited in place, so `revision` is what tells
-                            // the composition that this frame's contents changed.
-                            val frame = remember(currentFrame, revision) { analysis.frames[currentFrame] }
+                            val frame = uiState.displayedFrame
                             Canvas(Modifier.fillMaxSize()) {
                                 with(SkeletonOverlay) {
-                                    if (!sequentialMode || sequentialReview) {
+                                    if (!uiState.sequentialMode || uiState.sequentialReview) {
                                         drawSkeleton(
                                             frame = frame,
                                             interactive = true,
-                                            selectedLandmark = selectedLandmark,
+                                            selectedLandmark = uiState.selectedLandmark,
+                                            isLeftHanded = workbench.isLeftHanded,
+                                            throwType = workbench.throwType,
+                                            targetAngles = targetAngles,
+                                            labelPaint = labelPaint,
                                         )
                                     }
                                 }
 
-                                if (sequentialMode) {
-                                    for ((key, position) in sequentialPlacements) {
+                                if (uiState.sequentialMode) {
+                                    for ((_, position) in uiState.sequentialPlacements) {
                                         val center = SkeletonOverlay.scalePoint(position, size, frame)
                                         drawCircle(AppColors.Good, radius = 7.dp.toPx(), center = center)
                                         drawCircle(
@@ -454,72 +494,61 @@ fun PoseCorrectionScreen(
                             }
 
                             val magnifier = magnifierAt
-                            val bitmap = frameBitmap
-                            if (magnifier != null && bitmap != null) {
+                            val bitmap = loadedBitmap
+                                ?.takeIf { it.first == uiState.currentFrame }
+                                ?.second
+                            if (magnifier != null && bitmap != null && !bitmap.isRecycled) {
+                                val loupeSizePx = with(density) { MAGNIFIER_SIZE.toPx() }
+                                val maxX = (videoSize.width - loupeSizePx).coerceAtLeast(0f)
+                                val maxY = (videoSize.height - loupeSizePx).coerceAtLeast(0f)
+                                val desiredX = (magnifier.x - loupeSizePx / 2f).coerceIn(0f, maxX)
+                                val desiredY = (magnifier.y - with(density) { 180.dp.toPx() })
+                                    .coerceIn(0f, maxY)
                                 Magnifier(
                                     bitmap = bitmap,
                                     focus = magnifier,
                                     canvasSize = videoSize,
-                                    offsetPx = with(density) {
-                                        IntOffset(
-                                            (magnifier.x - 70.dp.toPx()).roundToInt(),
-                                            (magnifier.y - 180.dp.toPx()).roundToInt(),
-                                        )
-                                    },
+                                    offsetPx = IntOffset(desiredX.roundToInt(), desiredY.roundToInt()),
                                 )
                             }
                         }
                     }
                 },
                 controls = {
-                    if (sequentialMode) {
+                    if (uiState.sequentialMode) {
                         SequentialBanner(
-                            step = sequentialStep,
-                            isReview = sequentialReview,
-                            placements = sequentialPlacements.keys,
-                            onRedoStep = { index ->
-                                sequentialStep = index
-                                sequentialReview = false
-                                for (i in index until PLACEMENT_SEQUENCE.size) {
-                                    sequentialPlacements.remove(PLACEMENT_SEQUENCE[i].key)
-                                }
-                            },
-                            onCommit = {
-                                applySequentialToFrame()
-                                sequentialMode = false
-                                sequentialReview = false
-                                sequentialPlacements.clear()
-                            },
-                            onCancel = {
-                                sequentialMode = false
-                                sequentialReview = false
-                                sequentialPlacements.clear()
-                            },
+                            step = uiState.sequentialStep,
+                            isReview = uiState.sequentialReview,
+                            placements = uiState.sequentialPlacements.keys,
+                            onRedoStep = { editor.redoSequentialStep(it) },
+                            onCommit = { editor.commitSequential() },
+                            onCancel = { editor.discardSequential() },
                         )
                     } else {
                         FrameScrubber(
-                            currentFrame = currentFrame,
-                            frameCount = analysis.frames.size,
-                            correctedFrames = correctedFrames,
+                            currentFrame = uiState.currentFrame,
+                            frameCount = uiState.frames.size,
+                            correctedFrames = uiState.correctedFrames,
                             onSeek = { seekToFrame(it) },
                         )
 
-                        Row(
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(onClick = { seekToFrame(currentFrame - 1) }) {
+                            IconButton(onClick = { seekToFrame(uiState.currentFrame - 1) }) {
                                 Icon(Icons.Default.SkipPrevious, contentDescription = "Previous frame")
                             }
-                            IconButton(onClick = { seekToFrame(currentFrame + 1) }) {
+                            IconButton(onClick = { seekToFrame(uiState.currentFrame + 1) }) {
                                 Icon(Icons.Default.SkipNext, contentDescription = "Next frame")
                             }
                             FilterChip(
-                                selected = moveAllMode,
-                                onClick = { moveAllMode = !moveAllMode },
+                                selected = uiState.moveAllMode,
+                                onClick = { editor.toggleMoveAllMode() },
                                 label = { Text("Move all") },
                                 leadingIcon = {
                                     Icon(
@@ -532,12 +561,7 @@ fun PoseCorrectionScreen(
                             OutlinedButton(
                                 onClick = {
                                     player.pause()
-                                    sequentialMode = true
-                                    sequentialStep = 0
-                                    sequentialReview = false
-                                    sequentialPlacements.clear()
-                                    moveAllMode = false
-                                    selectedLandmark = null
+                                    editor.startSequential()
                                 },
                             ) {
                                 Icon(
@@ -550,20 +574,23 @@ fun PoseCorrectionScreen(
                             }
                         }
 
-                        if (!moveAllMode) {
+                        if (!uiState.moveAllMode) {
                             JointNudgeRow(
-                                selectedLabel = selectedLandmark?.let(::landmarkLabel),
-                                onSelectNext = { selectNextLandmark() },
+                                selectedLabel = uiState.selectedLandmark?.let(::landmarkLabel),
+                                onSelectNext = {
+                                    editor.selectNextLandmark(SkeletonOverlay.ADJUSTABLE_LANDMARKS)
+                                },
                                 onNudge = { dx, dy -> nudgeSelected(dx, dy) },
                             )
                         }
 
+                        val selectedKey = uiState.selectedLandmark
                         Text(
                             text = when {
-                                moveAllMode ->
+                                uiState.moveAllMode ->
                                     "Drag anywhere to move the whole skeleton onto the thrower."
-                                selectedLandmark != null ->
-                                    "Drag ${landmarkLabel(selectedLandmark!!)} or use the arrows. " +
+                                selectedKey != null ->
+                                    "Drag ${landmarkLabel(selectedKey)} or use the arrows. " +
                                         "Long-press for a magnified view."
                                 else ->
                                     "Tap a joint or choose Next joint, then drag or use the arrows. " +
@@ -588,8 +615,8 @@ fun PoseCorrectionScreen(
             title = { Text("Discard corrections?") },
             text = {
                 Text(
-                    "You corrected ${correctedFrames.size} " +
-                        (if (correctedFrames.size == 1) "frame" else "frames") +
+                    "You corrected ${uiState.correctedFrames.size} " +
+                        (if (uiState.correctedFrames.size == 1) "frame" else "frames") +
                         ". Leaving now keeps the original pose.",
                 )
             },
@@ -617,53 +644,49 @@ private fun Magnifier(
     canvasSize: Size,
     offsetPx: IntOffset,
 ) {
-    val zoom = 2.5f
+    if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return
+    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+
     Box(
         modifier = Modifier
             .offset { offsetPx }
-            .size(140.dp)
+            .size(MAGNIFIER_SIZE)
             .background(Color.Black, CircleShape)
             .border(2.dp, AppColors.Accent, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            if (canvasSize == Size.Zero) return@Canvas
+            val crop = computeMagnifierCrop(
+                focusX = focus.x,
+                focusY = focus.y,
+                canvasWidth = canvasSize.width,
+                canvasHeight = canvasSize.height,
+                bitmapWidth = bitmap.width,
+                bitmapHeight = bitmap.height,
+                dstWidth = size.width,
+                dstHeight = size.height,
+                zoom = 2.5f,
+            ) ?: return@Canvas
 
-            // The focus point in bitmap pixels, then a window around it.
-            val sourceX = (focus.x / canvasSize.width) * bitmap.width
-            val sourceY = (focus.y / canvasSize.height) * bitmap.height
-            val windowWidth = size.width / zoom
-            val windowHeight = size.height / zoom
-
-            val image = bitmap.asImageBitmap()
             drawImage(
-                image = image,
-                srcOffset = IntOffset(
-                    (sourceX - windowWidth / 2).roundToInt().coerceIn(0, bitmap.width - 1),
-                    (sourceY - windowHeight / 2).roundToInt().coerceIn(0, bitmap.height - 1),
-                ),
-                srcSize = IntSize(
-                    windowWidth.roundToInt().coerceAtMost(bitmap.width),
-                    windowHeight.roundToInt().coerceAtMost(bitmap.height),
-                ),
+                image = imageBitmap,
+                srcOffset = IntOffset(crop.srcX, crop.srcY),
+                srcSize = IntSize(crop.srcWidth, crop.srcHeight),
                 dstOffset = IntOffset.Zero,
-                dstSize = IntSize(
-                    size.width.roundToInt(),
-                    size.height.roundToInt(),
-                ),
+                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
             )
 
-            // Crosshair at the exact point being placed.
+            // Crosshair at the exact point being placed, even near edges.
             drawLine(
                 AppColors.Accent,
-                start = Offset(size.width / 2 - 12f, size.height / 2),
-                end = Offset(size.width / 2 + 12f, size.height / 2),
+                start = Offset(crop.crosshairX - 12f, crop.crosshairY),
+                end = Offset(crop.crosshairX + 12f, crop.crosshairY),
                 strokeWidth = 2f,
             )
             drawLine(
                 AppColors.Accent,
-                start = Offset(size.width / 2, size.height / 2 - 12f),
-                end = Offset(size.width / 2, size.height / 2 + 12f),
+                start = Offset(crop.crosshairX, crop.crosshairY - 12f),
+                end = Offset(crop.crosshairX, crop.crosshairY + 12f),
                 strokeWidth = 2f,
             )
         }
@@ -687,7 +710,7 @@ private fun SequentialBanner(
             .padding(16.dp),
     ) {
         if (!isReview) {
-            val current = PLACEMENT_SEQUENCE[step]
+            val current = PLACEMENT_SEQUENCE[step.coerceIn(0, PLACEMENT_SEQUENCE.lastIndex)]
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.TouchApp,
@@ -697,13 +720,13 @@ private fun SequentialBanner(
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Tap the ${current.label.lowercase()}",
+                        "Tap the thrower's ${current.label.lowercase()}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
                         "Step ${step + 1} of ${PLACEMENT_SEQUENCE.size} · " +
-                            "${current.side} side, as you see it on screen",
+                            "anatomical ${current.sideLabel} side",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -786,10 +809,20 @@ private fun FrameScrubber(
                 )
             }
         }
+        val maxFrame = (frameCount - 1).coerceAtLeast(1).toFloat()
+        val targetValue = currentFrame.toFloat().coerceIn(0f, maxFrame)
+        val sliderState = remember(maxFrame) { SliderState(targetValue, 0, 0f..maxFrame) }
+        LaunchedEffect(targetValue, sliderState) {
+            if (sliderState.value != targetValue) {
+                sliderState.value = targetValue
+            }
+        }
         Slider(
-            value = currentFrame.toFloat(),
-            onValueChange = { onSeek(it.roundToInt()) },
-            valueRange = 0f..(frameCount - 1).coerceAtLeast(1).toFloat(),
+            state = sliderState,
+            onValueChange = { value ->
+                sliderState.value = value
+                onSeek(value.roundToInt())
+            },
         )
         Text(
             "Frame ${currentFrame + 1} / $frameCount · ${correctedFrames.size} corrected",
@@ -845,7 +878,9 @@ private fun JointNudgeRow(
 }
 
 /** How far a tap may land from a joint and still select it: a 56dp target. */
-private val JOINT_HIT_RADIUS = 28.dp
+private val JOINT_HIT_RADIUS = SkeletonOverlay.DEFAULT_HIT_RADIUS
 
 /** How far one arrow press moves the selected joint. */
 private val NUDGE_STEP = 2.dp
+
+private val MAGNIFIER_SIZE = 140.dp

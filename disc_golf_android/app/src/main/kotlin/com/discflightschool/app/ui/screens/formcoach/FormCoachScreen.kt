@@ -1,30 +1,36 @@
 package com.discflightschool.app.ui.screens.formcoach
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -37,12 +43,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.discflightschool.app.LocalAppContainer
@@ -59,8 +68,8 @@ import kotlinx.coroutines.launch
  * video in.
  *
  * Throw type is chosen before the pro, because not every player in the baseline
- * database has forehand data — picking the type first keeps the list honest
- * rather than offering a comparison that has nothing behind it.
+ * database has data for every throw type — picking the type first keeps the
+ * list honest rather than offering a comparison that has nothing behind it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,10 +84,14 @@ fun FormCoachScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var players by remember { mutableStateOf<List<String>>(emptyList()) }
-    var playersWithForehand by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var playersWithBackhand by remember { mutableStateOf<List<String>>(emptyList()) }
+    var playersWithForehand by remember { mutableStateOf<List<String>>(emptyList()) }
     var playersLoaded by remember { mutableStateOf(false) }
     var proMenuExpanded by remember { mutableStateOf(false) }
+
+    var storedCount by remember { mutableIntStateOf(0) }
+    var storedBytes by remember { mutableLongStateOf(0L) }
+    var showStoredVideos by remember { mutableStateOf(false) }
 
     // Handedness and throw type are remembered across launches — including the
     // values carried over from the Flutter app — rather than resetting to a
@@ -94,21 +107,38 @@ fun FormCoachScreen(
     var selectedPro by remember { mutableStateOf(workbench.proPlayer) }
     var isLeftHanded by remember { mutableStateOf(preferences.isLeftHanded) }
 
+    suspend fun refreshStorageSummary() {
+        val (count, bytes) = container.videoLibrary.storedVideoCountAndBytes()
+        storedCount = count
+        storedBytes = bytes
+    }
+
     LaunchedEffect(Unit) {
         val database = container.proBaselineRepository.database()
         if (database != null) {
-            players = database.playerNames
-            playersWithForehand = players
-                .filter { database.hasThrowType(it, ThrowTypes.FOREHAND) }
-                .toSet()
+            playersWithBackhand = database.playerNames.filter {
+                database.hasThrowType(it, ThrowTypes.BACKHAND)
+            }
+            playersWithForehand = database.playerNames.filter {
+                database.hasThrowType(it, ThrowTypes.FOREHAND)
+            }
+        }
+        val validForCurrent = if (throwType == ThrowTypes.BACKHAND) {
+            playersWithBackhand
+        } else {
+            playersWithForehand
+        }
+        if (selectedPro != null && selectedPro !in validForCurrent) {
+            selectedPro = null
         }
         playersLoaded = true
+        refreshStorageSummary()
     }
 
     val filteredPlayers = if (throwType == ThrowTypes.BACKHAND) {
-        players
+        playersWithBackhand
     } else {
-        players.filter { it in playersWithForehand }
+        playersWithForehand
     }
 
     fun startSession(videoPath: String) {
@@ -125,6 +155,7 @@ fun FormCoachScreen(
         onVideoReady = { path -> startSession(path) },
         onFailed = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
     )
+    val isImporting = pickers.isImporting
 
     Scaffold(
         topBar = {
@@ -152,6 +183,9 @@ fun FormCoachScreen(
                             onClick = {
                                 throwType = ThrowTypes.BACKHAND
                                 preferences.preferredThrowType = ThrowTypes.BACKHAND
+                                if (selectedPro != null && selectedPro !in playersWithBackhand) {
+                                    selectedPro = null
+                                }
                             },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         ) {
@@ -162,8 +196,6 @@ fun FormCoachScreen(
                             onClick = {
                                 throwType = ThrowTypes.FOREHAND
                                 preferences.preferredThrowType = ThrowTypes.FOREHAND
-                                // Not every pro has forehand data; a stale
-                                // selection would compare against nothing.
                                 if (selectedPro != null && selectedPro !in playersWithForehand) {
                                     selectedPro = null
                                 }
@@ -179,7 +211,7 @@ fun FormCoachScreen(
                     if (!playersLoaded) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                            horizontalArrangement = Arrangement.Center,
                         ) {
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
@@ -201,7 +233,7 @@ fun FormCoachScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .menuAnchor(),
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                             )
                             ExposedDropdownMenu(
                                 expanded = proMenuExpanded,
@@ -229,7 +261,20 @@ fun FormCoachScreen(
 
                     Spacer(Modifier.height(12.dp))
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = isLeftHanded,
+                                role = Role.Switch,
+                                onValueChange = {
+                                    isLeftHanded = it
+                                    preferences.isLeftHanded = it
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text("Left-handed thrower", fontWeight = FontWeight.Medium)
                             Text(
@@ -239,12 +284,10 @@ fun FormCoachScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Spacer(Modifier.width(12.dp))
                         Switch(
                             checked = isLeftHanded,
-                            onCheckedChange = {
-                                isLeftHanded = it
-                                preferences.isLeftHanded = it
-                            },
+                            onCheckedChange = null,
                         )
                     }
                 }
@@ -254,17 +297,28 @@ fun FormCoachScreen(
 
             Button(
                 onClick = { pickers.pickFromLibrary() },
+                enabled = !isImporting,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Default.VideoLibrary, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Upload form video")
+                if (isImporting) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Importing video...")
+                } else {
+                    Icon(Icons.Default.VideoLibrary, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Upload form video")
+                }
             }
 
             Spacer(Modifier.height(12.dp))
 
             FilledTonalButton(
                 onClick = { pickers.recordVideo() },
+                enabled = !isImporting,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Videocam, contentDescription = null)
@@ -297,7 +351,39 @@ fun FormCoachScreen(
                 }
             }
 
+            Spacer(Modifier.height(20.dp))
+            SectionCard(title = "Stored videos", accent = AppColors.FormCoach) {
+                Column {
+                    Text(
+                        if (storedCount == 0) {
+                            "No saved videos in app storage."
+                        } else {
+                            "$storedCount saved ${if (storedCount == 1) "video" else "videos"} · " +
+                                formatVideoSize(storedBytes)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { showStoredVideos = true },
+                        enabled = storedCount > 0,
+                    ) {
+                        Text("Manage stored videos")
+                    }
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showStoredVideos) {
+        StoredVideosDialog(
+            videoLibrary = container.videoLibrary,
+            workbench = workbench,
+            onChanged = { scope.launch { refreshStorageSummary() } },
+            onDismiss = { showStoredVideos = false },
+        )
     }
 }

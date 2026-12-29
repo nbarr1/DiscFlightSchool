@@ -33,17 +33,17 @@ Implemented client areas currently present in source:
 
 Screen-to-screen state that is too large to encode in a navigation route, such
 as a pose analysis, lives in `WorkbenchState`; the routes
-themselves carry only identifiers. Persistence is `SharedPreferences`,
-`EncryptedSharedPreferences` for secrets, and files under the app's own storage.
+themselves carry only identifiers. Persistence is `SharedPreferences` and files
+under the app's own storage.
 
 Important client facts:
 
-- Gradle project: `disc_golf_android/`, modules `:app` and `:core`, built with the committed Gradle wrapper (9.3.1).
-- Android Gradle Plugin `9.1.0`, Kotlin `2.4.21`, Compose BOM `2026.09.00`, all pinned in `disc_golf_android/gradle/libs.versions.toml`. AGP 9 compiles Kotlin itself, so the Kotlin Android plugin isn't applied.
+- Gradle project: `disc_golf_android/`, modules `:app` and `:core`, built with the committed Gradle wrapper (`9.9.4`, verified via `distributionSha256Sum`).
+- Android Gradle Plugin `9.5.3`, Kotlin `2.5.0`, Compose BOM `2026.12.00`, all pinned in `disc_golf_android/gradle/libs.versions.toml`. AGP 9 compiles Kotlin itself, so the Kotlin Android plugin isn't applied.
 - Android application ID: `com.discflightschool.app`.
-- `versionCode = 1`, `versionName = "1.0.0"`, declared in `disc_golf_android/app/build.gradle.kts`.
-- `compileSdk = 37`, `targetSdk = 37`, `minSdk = 24`.
-- Java/Kotlin target 17, with core library desugaring so `java.time` works at API 24.
+- `versionCode = 2`, `versionName = "2.0.0"`, declared in `disc_golf_android/app/build.gradle.kts`.
+- `compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 24`.
+- Java/Kotlin target 17 (auto-provisioned via Gradle's Foojay toolchain resolver on JDK 17+ hosts), with core library desugaring so `java.time` works at API 24.
 - Release builds require a complete `disc_golf_android/key.properties` signing config; unsigned local testing should use debug builds.
 - Bundled runtime assets live in `disc_golf_android/app/src/main/assets/`: `data/pro_baseline_db.json` and `data/knowledge_base.json`.
 - `models/rfdetr/` under the assets folder stays git-ignored. If an earlier checkout downloaded the disc model there, delete the folder: Gradle still packages a file that git ignores.
@@ -57,8 +57,9 @@ Important client facts:
 | `ffmpeg_kit_flutter_new` | `MediaMetadataRetriever` for frame extraction |
 | `google_mlkit_pose_detection` | `com.google.mlkit:pose-detection-accurate` |
 | `image_picker` / `file_picker` | `ActivityResultContracts.PickVisualMedia` / `CaptureVideo` |
-| `flutter_secure_storage` | `EncryptedSharedPreferences` |
 | `shared_preferences` | `SharedPreferences` |
+
+*(Legacy `flutter_secure_storage` / `EncryptedSharedPreferences` support was removed after AI search and training uploads were retired.)*
 
 Frame extraction is the one substitution with a behavioural note worth knowing:
 `MediaMetadataRetriever` is asked for `OPTION_CLOSEST` rather than the cheaper
@@ -80,10 +81,13 @@ DiscFlightSchool/
 │   ├── core/                   # Pure Kotlin/JVM module: posture, frame sampling,
 │   │                           #   scoring, and the persisted models, with its tests
 │   └── art/                    # Source artwork for the launcher icon and basket drawable
-├── docs/                       # testing.md, the flight tracking rebuild reference,
-│   │                           #   the privacy policy, and the Google Play readiness report/plan
-│   └── studies/                # The research papers the knowledge base cites
-└── scripts/                    # Local test scripts
+├── docs/                       # testing.md, data-safety-answers.md, the flight tracking
+│   │                           #   rebuild reference, the privacy policy, and Google Play docs
+│   └── studies/                # Bibliography and citations for the 11 studies in knowledge_base.json (README.md)
+├── scripts/                    # Local test scripts
+├── CHANGELOG.md                # Release and remediation history
+├── THIRD_PARTY_NOTICES.md      # Third-party license attributions
+└── .editorconfig               # Repository formatting rules
 ```
 
 The Flutter client that preceded this one accumulated several layers of dead
@@ -102,9 +106,10 @@ if you want to revive that path.
 ./scripts/test_android.sh
 ```
 
-The script runs `:core:test` and `:app:testDebugUnitTest` through the committed
-Gradle wrapper, so the only host requirement is a JDK 17 plus the Android SDK
-for the `:app` module. `:core` alone needs nothing but the JDK:
+The script can be run from any working directory and executes `:core:test` and
+`:app:testDebugUnitTest` through the committed Gradle wrapper. Gradle's Foojay
+toolchain resolver auto-provisions JDK 17 on any JDK 17+ host, so `:core` alone
+needs only a JDK 17+ installation and `:app` additionally needs the Android SDK:
 
 ```bash
 cd disc_golf_android
@@ -115,8 +120,8 @@ cd disc_golf_android
 
 Prerequisites:
 
-1. Java 17.
-2. Android SDK with compile SDK 37 and build tools installed (`ANDROID_HOME`, or a `local.properties` naming `sdk.dir`).
+1. Java 17 or newer (Gradle's Foojay resolver auto-provisions a JDK 17 toolchain when needed).
+2. Android SDK with compile SDK 37.1 and build tools installed (`ANDROID_HOME`, or a `local.properties` naming `sdk.dir`).
 3. Network access for first-time dependency resolution unless dependencies are already cached.
 
 Recommended validation/build sequence:
@@ -124,7 +129,7 @@ Recommended validation/build sequence:
 ```bash
 cd disc_golf_android
 ./gradlew :core:test :app:testDebugUnitTest
-./gradlew :app:lintDebug
+./gradlew :app:lintDebug :app:lintRelease
 ./gradlew :app:assembleDebug
 ```
 
@@ -147,9 +152,12 @@ Without `key.properties` the release build has no signing config and fails; use 
 CI builds the minified release bundle on every pull request
 (`.github/workflows/release-build.yml`, job `release-build-check`), signed
 with a throwaway key, so an R8 shrinking break fails CI instead of a release.
-To produce the bundle you upload to Google Play, run that workflow manually:
-its `signed-bundle` job signs with your upload key and attaches
-`app-release.aab` to the run. It needs these repository secrets:
+To produce the bundle you upload to Google Play, run that workflow manually on
+`main`: its `signed-bundle` job is gated behind the `production` GitHub
+Environment, runs `:core:test`, `:app:testDebugUnitTest`, `:app:lintRelease`,
+and `:app:bundleRelease`, signs with your upload key, and attaches both
+`app-release.aab` and the R8 `mapping.txt` file to the run. Configure these
+four secrets in the `production` GitHub Environment:
 
 | Secret | Value |
 |---|---|
@@ -158,15 +166,19 @@ its `signed-bundle` job signs with your upload key and attaches
 | `RELEASE_KEY_ALIAS` | The key's alias in the keystore. |
 | `RELEASE_KEY_PASSWORD` | The key's password. |
 
-No workflow reads the `ROBOFLOW_API_KEY` secret any more. Delete it from the
-repository settings unless the flight tracking rebuild needs it.
+No workflow reads the legacy `CLIENT_API_KEY`, `DOCKERHUB_TOKEN`,
+`DOCKERHUB_USERNAME`, or `ROBOFLOW_API_KEY` secrets any more. Delete all four
+orphaned secrets from repository settings (see the Owner GitHub Governance
+Checklist in `docs/google-play-readiness-plan.md`).
 
-### The public privacy policy
+### The public privacy policy and Data Safety form
 
 Google Play needs the privacy policy at a public URL.
-`docs/privacy-policy.md` is that copy, ready to publish with GitHub Pages (or
-anywhere else that serves Markdown or HTML). `PrivacyPolicyTest` fails when it
-differs from the in-app text in `PrivacyPolicy.kt`, so change both together.
+`docs/privacy-policy.md` is that copy, ready to publish once the repository
+owner enables GitHub Pages (currently disabled) or deploys it to another static
+host. `PrivacyPolicyTest` fails when it differs from the in-app text in
+`PrivacyPolicy.kt`, so change both together. Use `docs/data-safety-answers.md`
+as the reproducible answer key for Google Play's Data Safety form.
 
 ### Bumping the app version for a release
 

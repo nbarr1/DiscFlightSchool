@@ -1,14 +1,13 @@
 package com.discflightschool.app.ui.screens.formcoach
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,9 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
@@ -41,6 +39,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
@@ -53,14 +53,15 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,31 +71,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AngleWaveform
 import com.discflightschool.app.ui.components.AppTopBar
-import com.discflightschool.app.ui.components.LoadingState
+import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.PhaseMarker
 import com.discflightschool.app.ui.components.SectionCard
 import com.discflightschool.app.ui.components.SkeletonCanvas
+import com.discflightschool.app.ui.components.SkeletonOverlay
 import com.discflightschool.app.ui.components.frameForFraction
+import com.discflightschool.app.ui.components.readableWidth
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.app.video.FrameExtractor
 import com.discflightschool.app.video.VideoStage
 import com.discflightschool.app.video.rememberPlaybackState
 import com.discflightschool.app.video.rememberVideoPlayer
 import com.discflightschool.core.baseline.ProBaselineDatabase
-import com.discflightschool.core.model.FormSessionRecord
+import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.ThrowTypes
 import com.discflightschool.core.posture.FormSuggestion
-import com.discflightschool.core.posture.FormSuggestions
-import com.discflightschool.core.posture.PostureMath
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /**
@@ -122,22 +125,33 @@ fun PostureAnalysisScreen(
     val videoPath = workbench.formVideoPath
     if (videoPath == null) {
         Scaffold(topBar = { AppTopBar(title = "Form analysis", onBack = onBack) }) { padding ->
-            LoadingState("No video selected", Modifier.padding(padding))
+            EmptyState(
+                icon = Icons.AutoMirrored.Filled.CompareArrows,
+                title = "No video selected",
+                message = "Pick or record a form video to start an analysis.",
+                modifier = Modifier.padding(padding),
+            ) {
+                Button(onClick = onBack) { Text("Go back") }
+            }
         }
         return
     }
 
+    val controller = remember(workbench, container.formHistoryRepository, container.proBaselineRepository) {
+        PostureAnalysisController(
+            workbench = workbench,
+            formHistoryRepository = container.formHistoryRepository,
+            loadDatabase = { container.proBaselineRepository.database() },
+        )
+    }
+    val uiState by controller.state.collectAsStateWithLifecycle()
+
     var isAnalyzing by remember { mutableStateOf(workbench.analysis == null) }
-    var analysisProgress by remember { mutableStateOf(0f) }
+    var analysisProgress by remember { mutableFloatStateOf(0f) }
     var showSkeleton by remember { mutableStateOf(true) }
     var showThresholds by remember { mutableStateOf(true) }
     var currentFrame by remember { mutableIntStateOf(0) }
     var proMenuExpanded by remember { mutableStateOf(false) }
-    var players by remember { mutableStateOf<List<String>>(emptyList()) }
-    var deviationScore by remember { mutableStateOf<Double?>(null) }
-    var suggestions by remember { mutableStateOf<List<FormSuggestion>>(emptyList()) }
-    var suggestionsReady by remember { mutableStateOf(false) }
-    var verificationIndex by remember { mutableIntStateOf(-1) }
 
     val player = rememberVideoPlayer(videoPath)
     val playback = rememberPlaybackState(player)
@@ -147,42 +161,9 @@ fun PostureAnalysisScreen(
     val sortedPhases = remember(workbench.phaseFrameIndices) {
         workbench.phaseFrameIndices.entries.sortedBy { it.value }
     }
-
-    /** Recompute the score and the coaching cues from the current analysis. */
-    suspend fun refreshDerived() {
-        val current = workbench.analysis ?: return
-        val database = container.proBaselineRepository.database()
-        val pro = workbench.proPlayer
-
-        if (database != null && pro != null) {
-            val resolved = database.phaseAnglesWithFallback(pro, workbench.throwType)
-            workbench.proPhaseAngles = resolved.angles
-            workbench.proDataWarnings = resolved.qualityWarnings
-            deviationScore = PostureMath.computeProDeviationScore(
-                frames = current.frames,
-                phaseAngles = resolved.angles,
-                throwType = workbench.throwType,
-                phaseFrameIndices = workbench.phaseFrameIndices.ifEmpty { null },
-            )
-        } else {
-            workbench.proPhaseAngles = emptyMap()
-            workbench.proDataWarnings = emptyList()
-            deviationScore = null
-        }
-
-        suggestions = FormSuggestions.generate(
-            frames = current.frames,
-            baseline = database,
-            throwType = workbench.throwType,
-            proPhaseAngles = workbench.proPhaseAngles.ifEmpty { null },
-            phaseFrameIndices = workbench.phaseFrameIndices.ifEmpty { null },
-            proName = workbench.proPlayer,
-        )
-        suggestionsReady = true
-    }
+    val verificationIndex = workbench.verificationIndex
 
     LaunchedEffect(Unit) {
-        container.proBaselineRepository.database()?.let { players = it.playerNames }
         container.knowledgeBaseRepository.load()
 
         if (workbench.analysis == null) {
@@ -193,38 +174,18 @@ fun PostureAnalysisScreen(
                 // process killed mid-analysis are then the system's to reclaim.
                 cacheDir = context.cacheDir,
                 startMs = startMs,
+                endMs = workbench.analysisEndMs.takeIf { it > startMs },
                 frameCount = workbench.analysisFrameCount.takeIf { it > 0 } ?: 30,
                 isLeftHanded = workbench.isLeftHanded,
-                throwType = workbench.throwType,
                 onProgress = { analysisProgress = it },
             )
             workbench.analysis = result
             isAnalyzing = false
 
-            refreshDerived()
-
-            // Save the session only once the real deviation score exists: the
-            // analysis itself carries a placeholder score.
-            if (!result.isMock) {
-                container.formHistoryRepository.saveSession(
-                    FormSessionRecord(
-                        id = result.id,
-                        date = result.date,
-                        score = deviationScore ?: result.score,
-                        throwType = workbench.throwType,
-                        proPlayer = workbench.proPlayer,
-                        frameCount = result.frames.size,
-                        avgAngles = PostureMath.averageAngles(result.frames),
-                    ),
-                )
-            }
-
-            if (workbench.phaseFrameIndices.isNotEmpty()) {
-                // The effect below seeks to whichever phase this selects.
-                verificationIndex = 0
-            }
+            controller.refreshDerived(persistHistory = true)
+            controller.startVerificationIfNeeded()
         } else {
-            refreshDerived()
+            controller.refreshDerived(persistHistory = true)
         }
     }
 
@@ -256,6 +217,9 @@ fun PostureAnalysisScreen(
         seekToFrame(phaseFrame ?: 0)
     }
 
+    val windowHeightDp = LocalWindowInfo.current.containerDpSize.height
+    val maxVideoHeight = (windowHeightDp * 0.55f).coerceIn(220.dp, 460.dp)
+
     Scaffold(
         topBar = {
             AppTopBar(title = "Form analysis", onBack = onBack) {
@@ -278,7 +242,11 @@ fun PostureAnalysisScreen(
                             } else {
                                 "Show pro markers"
                             },
-                            tint = if (showThresholds) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (showThresholds) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }
@@ -308,32 +276,70 @@ fun PostureAnalysisScreen(
         }
 
         if (analysis == null) {
-            LoadingState("No analysis available", Modifier.padding(padding))
+            EmptyState(
+                icon = Icons.AutoMirrored.Filled.CompareArrows,
+                title = "No analysis available",
+                message = "Analyze a form video to inspect your joint angles and coaching cues.",
+                modifier = Modifier.padding(padding),
+            ) {
+                Button(onClick = onBack) { Text("Go back") }
+            }
             return@Scaffold
+        }
+
+        val endBoundMs = PostureAnalysisController.endBoundMs(startMs, analysis.frames.size)
+        val targetAngles = remember(
+            currentFrame,
+            analysis.frames.size,
+            workbench.throwType,
+            workbench.phaseFrameIndices,
+            workbench.proPhaseAngles,
+        ) {
+            SkeletonOverlay.resolvePhaseTargets(
+                frameIndex = currentFrame,
+                frameCount = analysis.frames.size,
+                throwType = workbench.throwType,
+                phaseFrameIndices = workbench.phaseFrameIndices,
+                proPhaseAngles = workbench.proPhaseAngles,
+            )
+        }
+        val angleKeys = remember(analysis) {
+            PostureAnalysisController.unionAngleKeys(analysis.frames)
         }
 
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .readableWidth(),
         ) {
             if (analysis.isMock) {
                 MockWarning(analysis.failureReason)
             }
 
-            // The skeleton is stored in normalized image coordinates, so it is
-            // drawn on the stage's fitted image rather than over the letterbox.
-            VideoStage(
-                player = player,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(9f / 16f),
-            ) {
-                val frame = analysis.frames.getOrNull(currentFrame)
-                val withinAnalysis = playback.positionMs >= workbench.analysisStartMs
-                if (showSkeleton && withinAnalysis && frame != null && frame.keyPoints.isNotEmpty()) {
-                    SkeletonCanvas(frame = frame, modifier = Modifier.fillMaxSize())
+            // Cap video height so landscape phones and tablets keep controls visible.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val stageHeight = min(maxWidth * (16f / 9f), maxVideoHeight)
+                VideoStage(
+                    player = player,
+                    errorMessage = playback.errorMessage,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(stageHeight),
+                ) {
+                    val frame = analysis.frames.getOrNull(currentFrame)
+                    val withinAnalysis = analysis.frames.isNotEmpty() &&
+                        playback.positionMs in startMs..endBoundMs
+                    if (showSkeleton && withinAnalysis && frame != null && frame.keyPoints.isNotEmpty()) {
+                        SkeletonCanvas(
+                            frame = frame,
+                            isLeftHanded = workbench.isLeftHanded,
+                            throwType = workbench.throwType,
+                            targetAngles = targetAngles,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
 
@@ -344,13 +350,13 @@ fun PostureAnalysisScreen(
                     total = sortedPhases.size,
                     onFix = { onOpenPoseCorrection(sortedPhases[verificationIndex].value) },
                     onApprove = {
-                        val next = verificationIndex + 1
-                        if (next < sortedPhases.size) {
-                            verificationIndex = next
-                            seekToFrame(sortedPhases[next].value)
-                        } else {
-                            verificationIndex = -1
+                        val allVerified = controller.approveCurrentPhase(sortedPhases.size)
+                        if (allVerified) {
                             scope.launch { snackbarHostState.showSnackbar("All phases verified") }
+                        } else {
+                            sortedPhases.getOrNull(workbench.verificationIndex)?.let { next ->
+                                seekToFrame(next.value)
+                            }
                         }
                     },
                 )
@@ -368,7 +374,7 @@ fun PostureAnalysisScreen(
             )
 
             ScoreCard(
-                score = deviationScore,
+                score = uiState.deviationScore,
                 proName = workbench.proPlayer,
                 throwType = workbench.throwType,
             )
@@ -393,7 +399,7 @@ fun PostureAnalysisScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(),
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                         )
                         ExposedDropdownMenu(
                             expanded = proMenuExpanded,
@@ -402,18 +408,16 @@ fun PostureAnalysisScreen(
                             DropdownMenuItem(
                                 text = { Text("None") },
                                 onClick = {
-                                    workbench.proPlayer = null
                                     proMenuExpanded = false
-                                    scope.launch { refreshDerived() }
+                                    scope.launch { controller.selectPro(null) }
                                 },
                             )
-                            players.forEach { player ->
+                            uiState.players.forEach { pro ->
                                 DropdownMenuItem(
-                                    text = { Text(player) },
+                                    text = { Text(pro) },
                                     onClick = {
-                                        workbench.proPlayer = player
                                         proMenuExpanded = false
-                                        scope.launch { refreshDerived() }
+                                        scope.launch { controller.selectPro(pro) }
                                     },
                                 )
                             }
@@ -426,8 +430,7 @@ fun PostureAnalysisScreen(
                         SegmentedButton(
                             selected = workbench.throwType == ThrowTypes.BACKHAND,
                             onClick = {
-                                workbench.throwType = ThrowTypes.BACKHAND
-                                scope.launch { refreshDerived() }
+                                scope.launch { controller.selectThrowType(ThrowTypes.BACKHAND) }
                             },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         ) {
@@ -436,8 +439,7 @@ fun PostureAnalysisScreen(
                         SegmentedButton(
                             selected = workbench.throwType == ThrowTypes.FOREHAND,
                             onClick = {
-                                workbench.throwType = ThrowTypes.FOREHAND
-                                scope.launch { refreshDerived() }
+                                scope.launch { controller.selectThrowType(ThrowTypes.FOREHAND) }
                             },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         ) {
@@ -460,7 +462,7 @@ fun PostureAnalysisScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 ) {
-                    Icon(Icons.Default.CompareArrows, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Compare phases vs pro")
                 }
@@ -479,10 +481,11 @@ fun PostureAnalysisScreen(
 
             AngleCharts(
                 analysis = analysis,
+                angleKeys = angleKeys,
                 currentFrame = currentFrame,
                 phaseMarkers = if (showThresholds) {
-                    phaseMarkersFor(
-                        angleKeys = analysis.frames.firstOrNull()?.angles?.keys.orEmpty(),
+                    PostureAnalysisController.phaseMarkersFor(
+                        angleKeys = angleKeys.toSet(),
                         proPhaseAngles = workbench.proPhaseAngles,
                         phaseFrameIndices = workbench.phaseFrameIndices,
                         phases = phases,
@@ -494,32 +497,31 @@ fun PostureAnalysisScreen(
                 onSeekToFrame = { seekToFrame(it) },
             )
 
-            val savedSessions by container.formHistoryRepository.sessions.collectAsState()
+            val savedSessions by container.formHistoryRepository.sessions.collectAsStateWithLifecycle()
             if (!analysis.isMock) {
                 ThrowDistanceCard(
                     sessionId = analysis.id,
                     initialFeet = savedSessions
                         .firstOrNull { it.id == analysis.id }?.distanceFeet,
-                    onSave = { feet ->
-                        container.formHistoryRepository.setDistance(analysis.id, feet)
-                    },
+                    onSave = { feet -> controller.saveDistance(analysis.id, feet) },
                 )
             }
 
+            val kbContent by container.knowledgeBaseRepository.content.collectAsStateWithLifecycle()
+            val knownArticleIds = remember(kbContent) {
+                kbContent.articles.map { it.id }.toSet()
+            }
             Suggestions(
-                suggestions = suggestions,
-                ready = suggestionsReady,
+                suggestions = uiState.suggestions,
+                ready = uiState.suggestionsReady,
                 onOpenArticle = onOpenArticle,
-                knownArticleIds = container.knowledgeBaseRepository.articles.map { it.id }.toSet(),
+                knownArticleIds = knownArticleIds,
             )
 
             Spacer(Modifier.height(24.dp))
         }
     }
 }
-
-/** The longest distance the field accepts, well past the world record. */
-private const val MAX_DISTANCE_FEET = 1500.0
 
 /**
  * An optional field for how far the throw went, so the history can later show
@@ -532,14 +534,24 @@ private fun ThrowDistanceCard(
     onSave: (Double?) -> Boolean,
 ) {
     var text by remember(sessionId) {
-        mutableStateOf(initialFeet?.roundToInt()?.toString().orEmpty())
+        mutableStateOf(PostureAnalysisController.formatDistanceInput(initialFeet))
     }
     var saved by remember(sessionId) { mutableStateOf(initialFeet) }
 
-    val entered: Double? = text.trim().toDoubleOrNull()
-    val isValid = text.isBlank() ||
-        (entered != null && entered > 0.0 && entered <= MAX_DISTANCE_FEET)
-    val pending: Double? = if (text.isBlank()) null else entered
+    LaunchedEffect(sessionId, initialFeet) {
+        if (saved == null && initialFeet != null && text.isBlank()) {
+            text = PostureAnalysisController.formatDistanceInput(initialFeet)
+            saved = initialFeet
+        } else if (initialFeet != saved &&
+            PostureAnalysisController.parseDistanceInput(text) == saved
+        ) {
+            text = PostureAnalysisController.formatDistanceInput(initialFeet)
+            saved = initialFeet
+        }
+    }
+
+    val isValid = PostureAnalysisController.isValidDistanceInput(text)
+    val pending: Double? = PostureAnalysisController.parseDistanceInput(text)
 
     SectionCard(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -630,6 +642,9 @@ private fun MockWarning(reason: String?) {
 
 @Composable
 private fun QualityWarnings(warnings: List<String>) {
+    var expanded by remember(warnings) { mutableStateOf(false) }
+    val visible = if (expanded) warnings else warnings.take(3)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -654,13 +669,22 @@ private fun QualityWarnings(warnings: List<String>) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        warnings.take(3).forEach { warning ->
+        visible.forEach { warning ->
             Text(
                 "• $warning",
                 style = MaterialTheme.typography.labelSmall,
                 color = AppColors.Warning,
                 modifier = Modifier.padding(top = 3.dp),
             )
+        }
+        if (warnings.size > 3) {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(
+                    if (expanded) "Show fewer notes" else "Show all ${warnings.size} notes",
+                    color = AppColors.Warning,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
     }
 }
@@ -778,10 +802,20 @@ private fun PlaybackControls(
                     tint = Color.White,
                 )
             }
+            val maxPos = durationMs.toFloat().coerceAtLeast(1f)
+            val sliderValue = positionMs.toFloat().coerceIn(0f, maxPos)
+            val sliderState = remember(maxPos) { SliderState(sliderValue, 0, 0f..maxPos) }
+            LaunchedEffect(sliderValue, sliderState) {
+                if (sliderState.value != sliderValue) {
+                    sliderState.value = sliderValue
+                }
+            }
             Slider(
-                value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
-                onValueChange = { onSeek(it.toLong()) },
-                valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                state = sliderState,
+                onValueChange = { value ->
+                    sliderState.value = value
+                    onSeek(value.toLong())
+                },
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -790,7 +824,11 @@ private fun PlaybackControls(
                 color = Color.White,
             )
         }
-        Text(frameLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            frameLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -833,7 +871,7 @@ private fun ScoreCard(score: Double?, proName: String?, throwType: String) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "vs ${proName ?: "pro"} · ${Formatting.phaseLabel(throwType)}",
+                    "vs ${proName ?: "pro"} · ${PostureAnalysisController.throwTypeLabel(throwType)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -858,12 +896,12 @@ private fun ScoreCard(score: Double?, proName: String?, throwType: String) {
 
 @Composable
 private fun AngleCharts(
-    analysis: com.discflightschool.core.model.FormAnalysis,
+    analysis: FormAnalysis,
+    angleKeys: List<String>,
     currentFrame: Int,
     phaseMarkers: Map<String, List<PhaseMarker>>,
     onSeekToFrame: (Int) -> Unit,
 ) {
-    val angleKeys = analysis.frames.firstOrNull()?.angles?.keys?.toList().orEmpty()
     if (angleKeys.isEmpty()) {
         Text(
             "No frame data available",
@@ -877,7 +915,10 @@ private fun AngleCharts(
     }
 
     angleKeys.forEach { angleKey ->
-        val data = analysis.frames.map { it.angles[angleKey] ?: 0.0 }
+        val data = remember(analysis, angleKey) {
+            PostureAnalysisController.angleSeries(analysis.frames, angleKey)
+        }
+        val currentVal = data[currentFrame.coerceIn(0, data.lastIndex)]
         SectionCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Column {
                 Text(
@@ -900,7 +941,11 @@ private fun AngleCharts(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Current: ${Formatting.degrees(data[currentFrame.coerceIn(0, data.size - 1)])}",
+                    if (currentVal.isFinite()) {
+                        "Current: ${Formatting.degrees(currentVal)}"
+                    } else {
+                        "Current: —"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -970,49 +1015,6 @@ private fun Suggestions(
             }
         }
     }
-}
-
-/** Where each pro phase angle sits on a given angle's waveform. */
-private fun phaseMarkersFor(
-    angleKeys: Set<String>,
-    proPhaseAngles: Map<String, Map<String, Double>>,
-    phaseFrameIndices: Map<String, Int>,
-    phases: List<String>,
-    frameCount: Int,
-): Map<String, List<PhaseMarker>> {
-    if (proPhaseAngles.isEmpty() || frameCount == 0) return emptyMap()
-
-    val indices = phaseFrameIndices.ifEmpty { evenlySpacedPhaseIndices(frameCount, phases) }
-
-    return angleKeys.associateWith { angleKey ->
-        phases.mapNotNull { phase ->
-            val angle = proPhaseAngles[phase]?.get(angleKey) ?: return@mapNotNull null
-            val frameIndex = indices[phase] ?: return@mapNotNull null
-            PhaseMarker(
-                t = if (frameCount > 1) frameIndex.toDouble() / (frameCount - 1) else 0.0,
-                angle = angle,
-                label = phaseShortLabel(phase),
-            )
-        }
-    }.filterValues { it.isNotEmpty() }
-}
-
-/** The fallback when the user never marked the phases. */
-private fun evenlySpacedPhaseIndices(frameCount: Int, phases: List<String>): Map<String, Int> {
-    val fractions = listOf(0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0)
-    return phases.mapIndexedNotNull { index, phase ->
-        val fraction = fractions.getOrNull(index) ?: return@mapIndexedNotNull null
-        phase to (fraction * (frameCount - 1)).roundToInt().coerceIn(0, frameCount - 1)
-    }.toMap()
-}
-
-private fun phaseShortLabel(phase: String): String = when (phase) {
-    "reach_back" -> "RB"
-    "wind_up" -> "WU"
-    "power_pocket" -> "PP"
-    "release" -> "Rel"
-    "follow_through" -> "FT"
-    else -> phase.take(2).uppercase()
 }
 
 private fun scoreLabel(score: Double): String = when {

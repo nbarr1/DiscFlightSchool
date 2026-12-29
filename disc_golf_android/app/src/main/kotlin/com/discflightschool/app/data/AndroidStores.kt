@@ -4,15 +4,16 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Base64
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import androidx.core.content.edit
 import com.discflightschool.core.data.FlutterPreferences
 import com.discflightschool.core.data.KeyValueStore
-import com.discflightschool.core.data.SecretStore
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.ObjectInputStream
 import java.io.ObjectStreamClass
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 /** [KeyValueStore] backed by `SharedPreferences`. */
 class SharedPreferencesStore(private val prefs: SharedPreferences) : KeyValueStore {
@@ -20,28 +21,33 @@ class SharedPreferencesStore(private val prefs: SharedPreferences) : KeyValueSto
     override fun getString(key: String): String? = prefs.getString(key, null)
 
     override fun putString(key: String, value: String) {
-        prefs.edit().putString(key, value).apply()
+        prefs.edit { putString(key, value) }
     }
 
     /**
-     * Stored as one delimited blob rather than a `StringSet`: a set has no
-     * order, and every history list here is ordered newest-first.
+     * Stored as a JSON array rather than a `StringSet`: a set has no order,
+     * and every history list here is ordered newest-first. Falls back to the
+     * legacy ASCII record-separator format so upgrades keep existing history.
      */
     override fun getStringList(key: String): List<String>? {
         val raw = prefs.getString(listKey(key), null) ?: return null
         if (raw.isEmpty()) return emptyList()
-        return raw.split(LIST_SEPARATOR)
+        return runCatching {
+            storeJson.decodeFromString(stringListSerializer, raw)
+        }.getOrElse {
+            raw.split(LEGACY_LIST_SEPARATOR)
+        }
     }
 
     override fun putStringList(key: String, value: List<String>) {
-        prefs.edit().putString(listKey(key), value.joinToString(LIST_SEPARATOR)).apply()
+        prefs.edit { putString(listKey(key), storeJson.encodeToString(stringListSerializer, value)) }
     }
 
     override fun getBoolean(key: String): Boolean? =
         if (prefs.contains(key)) prefs.getBoolean(key, false) else null
 
     override fun putBoolean(key: String, value: Boolean) {
-        prefs.edit().putBoolean(key, value).apply()
+        prefs.edit { putBoolean(key, value) }
     }
 
     override fun getDouble(key: String): Double? =
@@ -52,63 +58,19 @@ class SharedPreferencesStore(private val prefs: SharedPreferences) : KeyValueSto
         }
 
     override fun putDouble(key: String, value: Double) {
-        prefs.edit().putLong(key, java.lang.Double.doubleToRawLongBits(value)).apply()
+        prefs.edit { putLong(key, java.lang.Double.doubleToRawLongBits(value)) }
     }
 
     override fun remove(key: String) {
-        prefs.edit().remove(key).remove(listKey(key)).apply()
+        prefs.edit { remove(key).remove(listKey(key)) }
     }
 
     private fun listKey(key: String) = "$key.list"
 
     private companion object {
-        /**
-         * The ASCII record separator, so a stored JSON document can never be
-         * mistaken for a list delimiter.
-         */
-        const val LIST_SEPARATOR = ""
-    }
-}
-
-/**
- * [SecretStore] backed by `EncryptedSharedPreferences`.
- *
- * Falls back to an in-memory store when the keystore is unavailable. On a
- * device with a broken keystore, losing the key for this session is better than
- * writing it somewhere unencrypted, and far better than crashing on launch.
- */
-class EncryptedSecretStore(context: Context) : SecretStore {
-
-    private val prefs: SharedPreferences? = runCatching {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context,
-            "disc_flight_school_secrets",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
-    }.onFailure {
-        Log.w(TAG, "Encrypted storage unavailable; secrets will not persist", it)
-    }.getOrNull()
-
-    private val fallback = LinkedHashMap<String, String>()
-
-    override fun read(key: String): String? = prefs?.getString(key, null) ?: fallback[key]
-
-    override fun write(key: String, value: String) {
-        if (prefs != null) prefs.edit().putString(key, value).apply() else fallback[key] = value
-    }
-
-    override fun delete(key: String) {
-        prefs?.edit()?.remove(key)?.apply()
-        fallback.remove(key)
-    }
-
-    private companion object {
-        const val TAG = "EncryptedSecretStore"
+        const val LEGACY_LIST_SEPARATOR = "\u001E"
+        val storeJson = Json
+        val stringListSerializer = ListSerializer(String.serializer())
     }
 }
 
@@ -151,12 +113,19 @@ fun migrateFlutterPreferences(context: Context, store: KeyValueStore) {
  * contain. The file is the app's own, but a decoder that will instantiate
  * whatever it is handed is not worth keeping around for a legacy format.
  */
-private fun decodeSerializedStringList(encoded: String): List<String>? = runCatching {
-    val bytes = Base64.decode(encoded, Base64.DEFAULT)
-    StringListObjectInputStream(ByteArrayInputStream(bytes)).use { stream ->
-        (stream.readObject() as? List<*>)?.filterIsInstance<String>()
-    }
-}.getOrNull()
+private fun decodeSerializedStringList(encoded: String): List<String>? {
+    if (encoded.length > MAX_LEGACY_LIST_BASE64_CHARS) return null
+    return runCatching {
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        if (bytes.size > MAX_LEGACY_LIST_BYTES) return@runCatching null
+        StringListObjectInputStream(ByteArrayInputStream(bytes)).use { stream ->
+            (stream.readObject() as? List<*>)?.filterIsInstance<String>()
+        }
+    }.getOrNull()
+}
+
+private const val MAX_LEGACY_LIST_BASE64_CHARS = 2 * 1024 * 1024
+private const val MAX_LEGACY_LIST_BYTES = 1536 * 1024
 
 private class StringListObjectInputStream(source: InputStream) : ObjectInputStream(source) {
     override fun resolveClass(description: ObjectStreamClass): Class<*> =
