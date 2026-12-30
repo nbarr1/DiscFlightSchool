@@ -122,8 +122,8 @@ data class DiscCatalog(
         )
     }
 
-    private companion object {
-        val WHITESPACE = Regex("\\s+")
+    companion object {
+        private val WHITESPACE = Regex("\\s+")
     }
 }
 

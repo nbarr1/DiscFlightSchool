@@ -3,6 +3,7 @@ package com.discflightschool.core
 import com.discflightschool.core.data.InMemoryKeyValueStore
 import com.discflightschool.core.data.InMemoryThrowDetailStore
 import com.discflightschool.core.data.ThrowSessionRepository
+import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.model.DiscCategories
 import com.discflightschool.core.model.DiscSnapshot
 import com.discflightschool.core.model.FlightSummary
@@ -12,7 +13,6 @@ import com.discflightschool.core.model.FormSessionRecord
 import com.discflightschool.core.model.ThrowSessionDetail
 import com.discflightschool.core.model.ThrowSessionSummary
 import com.discflightschool.core.model.ThrowTypes
-import com.discflightschool.core.model.Vec2
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

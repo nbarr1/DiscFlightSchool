@@ -1,9 +1,9 @@
 package com.discflightschool.app.data
 
+import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.model.FlightTrackPoint
 import com.discflightschool.core.model.FormFrame
 import com.discflightschool.core.model.ThrowSessionDetail
-import com.discflightschool.core.model.Vec2
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
