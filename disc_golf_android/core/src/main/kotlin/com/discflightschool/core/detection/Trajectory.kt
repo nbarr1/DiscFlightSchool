@@ -327,10 +327,13 @@ object Trajectory {
                 val last = points.last()
                 val dt = (targetFrame - last.frameIndex).toDouble()
                 if (points.size == 1) return last.x to last.y
-                // Damp acceleration on longer occlusion gaps to avoid runaway parabolas.
-                val accelTerm = if (points.size >= 3) 0.5 * dt * dt.coerceAtMost(4.0) else 0.0
-                val px = (last.x + vx * dt + ax * accelTerm).coerceIn(0.0, 1.0)
-                val py = (last.y + vy * dt + ay * accelTerm).coerceIn(0.0, 1.0)
+                // True parabolic constant-acceleration extrapolation (with bounded
+                // aerodynamic curvature so apex tree occlusions curve cleanly downward).
+                val accelTerm = if (points.size >= 3) 0.5 * dt * dt else 0.0
+                val clampedAx = ax.coerceIn(-0.012, 0.012)
+                val clampedAy = ay.coerceIn(-0.008, 0.016)
+                val px = (last.x + vx * dt + clampedAx * accelTerm).coerceIn(0.0, 1.0)
+                val py = (last.y + vy * dt + clampedAy * accelTerm).coerceIn(0.0, 1.0)
                 return px to py
             }
 
@@ -357,8 +360,8 @@ object Trajectory {
                     penalty += resid
                     nextVx = 0.65 * newVx + 0.35 * vx
                     nextVy = 0.65 * newVy + 0.35 * vy
-                    nextAx = (0.4 * instAx + 0.6 * ax).coerceIn(-0.025, 0.025)
-                    nextAy = (0.4 * instAy + 0.6 * ay).coerceIn(-0.025, 0.025)
+                    nextAx = (0.45 * instAx + 0.55 * ax).coerceIn(-0.015, 0.015)
+                    nextAy = (0.45 * instAy + 0.55 * ay).coerceIn(-0.010, 0.018)
                 }
                 val copy = ArrayList<DiscDetection>(points.size + 1)
                 copy.addAll(points)
@@ -442,7 +445,7 @@ object Trajectory {
                 val maxStep = if (h.points.size == 1) {
                     (0.13 * dt).coerceAtMost(0.24)
                 } else {
-                    (0.045 + 0.024 * dt).coerceAtMost(0.22)
+                    (0.045 + 0.028 * dt).coerceAtMost(0.28)
                 }
 
                 // Find up to 2 best matching candidates for this hypothesis.
@@ -522,7 +525,49 @@ object Trajectory {
                 .mapNotNull { it.value.maxByOrNull { d -> d.confidence } }
         }
 
-        val winner = allFinished.maxByOrNull { scoreHypothesis(it) } ?: return emptyList()
+        // Bidirectional tracklet stitching: connect strong pre-tree & post-tree tracklets
+        // whose extrapolated midpoint velocities agree across occlusions up to maxOcclusionGap.
+        val stitched = ArrayList<Hypothesis>(allFinished)
+        val sortedTracks = allFinished
+            .filter { it.points.size >= 3 && chainDisplacement(it.points) >= 0.03 }
+            .sortedBy { it.points.first().frameIndex }
+        for (i in sortedTracks.indices) {
+            val a = sortedTracks[i]
+            val aLast = a.points.last()
+            for (j in i + 1 until sortedTracks.size) {
+                val b = sortedTracks[j]
+                val bFirst = b.points.first()
+                val gap = bFirst.frameIndex - aLast.frameIndex
+                if (gap !in 2..maxOcclusionGap) continue
+
+                val (fwdX, fwdY) = a.predict(bFirst.frameIndex)
+                val fwdErr = hypot(bFirst.x - fwdX, bFirst.y - fwdY)
+
+                // Compute b's entry velocity from its first 2-3 points to verify direction continuity.
+                val bNext = b.points[min(2, b.points.lastIndex)]
+                val bDt = (bNext.frameIndex - bFirst.frameIndex).coerceAtLeast(1).toDouble()
+                val bVx = (bNext.x - bFirst.x) / bDt
+                val gapVx = (bFirst.x - aLast.x) / gap.toDouble()
+                val xConsistent = kotlin.math.abs(gapVx - a.vx) <= 0.035 &&
+                    kotlin.math.abs(gapVx - bVx) <= 0.045
+
+                if (fwdErr <= (0.08 + 0.02 * gap).coerceAtMost(0.32) && xConsistent) {
+                    val merged = ArrayList<DiscDetection>(a.points.size + b.points.size)
+                    merged.addAll(a.points)
+                    merged.addAll(b.points)
+                    stitched += Hypothesis(
+                        points = merged,
+                        vx = b.vx,
+                        vy = b.vy,
+                        ax = b.ax,
+                        ay = b.ay,
+                        smoothnessPenalty = a.smoothnessPenalty + b.smoothnessPenalty + fwdErr * 0.5,
+                    )
+                }
+            }
+        }
+
+        val winner = stitched.maxByOrNull { scoreHypothesis(it) } ?: return emptyList()
         return winner.points.sortedBy { it.frameIndex }
     }
 
