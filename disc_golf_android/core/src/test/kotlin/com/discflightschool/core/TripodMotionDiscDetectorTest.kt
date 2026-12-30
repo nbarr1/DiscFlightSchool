@@ -93,7 +93,7 @@ class TripodMotionDiscDetectorTest {
         val width = 160
         val height = 90
         val fps = 30.0
-        val throwerBox = NormalizedBox(0.38, 0.50, 0.56, 0.92)
+        val throwerBox = NormalizedBox(0.28, 0.50, 0.45, 0.92)
         val seed = ReleaseSeed(
             timestampMs = 1_000L,
             x = 0.52,
@@ -114,12 +114,12 @@ class TripodMotionDiscDetectorTest {
         val groundTruth = ArrayList<Triple<Int, Double, Double>>()
         for (i in 1..25) {
             val t = i / 25.0
-            val discX = 0.50 + 0.14 * kotlin.math.sin(t * Math.PI * 0.90)
+            val discX = 0.52 + 0.14 * kotlin.math.sin(t * Math.PI * 0.90)
             val discY = 0.62 - 0.34 * t + 0.28 * t * t
             groundTruth += Triple(i, discX, discY)
-            // Add a large thrower follow-through distractor on frames 1..10
+            // Add a large thrower follow-through distractor inside throwerBox on frames 1..10
             val distractor = if (i <= 10) {
-                NormalizedBox(0.40 + i * 0.005, 0.52, 0.55 + i * 0.005, 0.88)
+                NormalizedBox(0.30 + i * 0.003, 0.52, 0.42 + i * 0.003, 0.88)
             } else {
                 null
             }

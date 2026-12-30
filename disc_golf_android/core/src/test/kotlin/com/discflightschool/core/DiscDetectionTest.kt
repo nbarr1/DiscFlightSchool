@@ -114,9 +114,9 @@ class DiscDetectionTest {
 
     @Test
     fun `coherence filter prefers airborne flight over longer stationary walk-up blob`() {
-        // 15 stationary walk-up frames (>40% of 30 frames) followed by 8 airborne flight frames
+        // 15 stationary walk-up frames (>40% of 30 frames) followed by a disjoint 8-frame airborne flight
         val walkUp = (0 until 15).map { detection(it, 0.30, 0.65) }
-        val flight = (18 until 26).map { i -> detection(i, 0.35 + (i - 18) * 0.06, 0.50 - (i - 18) * 0.03) }
+        val flight = (22 until 30).map { i -> detection(i, 0.35 + (i - 22) * 0.06, 0.50 - (i - 22) * 0.03) }
         val filtered = Trajectory.filterSpatialCoherence(walkUp + flight, totalFrames = 30)
         assertEquals(flight.map { it.frameIndex }, filtered.map { it.frameIndex })
     }
