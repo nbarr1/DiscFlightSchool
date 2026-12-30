@@ -35,11 +35,12 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       # :core is a plain Kotlin/JVM module holding posture math, pro baselines,
-      # knowledge search, roulette scoring, and persistence repositories, so it
-      # carries most of the suite. :app's unit tests cover Android-free helpers.
-      - name: Run unit tests
+      # tracking, knowledge search, roulette scoring, and persistence, so it
+      # carries most of the suite. :app's unit tests cover Android-free helpers,
+      # and :app:assembleDebugAndroidTest verifies the Compose UI test suite compiles.
+      - name: Run unit tests and assemble androidTest APK
         working-directory: disc_golf_android
-        run: ./gradlew --no-daemon :core:test :app:testDebugUnitTest
+        run: ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:assembleDebugAndroidTest
 
       - name: Upload test reports
         if: always()
