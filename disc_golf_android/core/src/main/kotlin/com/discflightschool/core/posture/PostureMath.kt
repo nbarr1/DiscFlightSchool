@@ -32,7 +32,8 @@ object PostureMath {
         "leftShoulderAngle" to 0.0..180.0,
         "rightKneeAngle" to 30.0..180.0,
         "leftKneeAngle" to 30.0..180.0,
-        "spineAngle" to 40.0..90.0,
+        // Lowered from 40° to 20° so valid forehand trunk lean (20–35°) is preserved.
+        "spineAngle" to 20.0..90.0,
     )
 
     /** How far outside its range an angle may sit and still be clamped in. */
@@ -88,12 +89,14 @@ object PostureMath {
 
     /**
      * Smooth each angle track across [frames] without mutating the input list:
-     * a 3-frame median filter to reject single-frame landmark glitches, followed
-     * by 9-frame and 7-frame moving-average passes.
+     * a 3-frame sparse median filter to reject single-frame landmark glitches,
+     * followed by a light 3-frame moving average (~100–150 ms at 20 fps) so
+     * rapid 50–100 ms power-pocket-to-release peaks stay crisp instead of
+     * flattening out.
      *
-     * The cascaded filters skip `NaN` entries inside each window, bridging short
-     * unmeasured gaps (up to ±8 frames) from measured neighbours while leaving
-     * never-measured tracks and long gaps absent.
+     * Both passes skip `NaN` entries, bridging 1–2 frame unmeasured gaps from
+     * measured neighbours while leaving never-measured tracks and long gaps
+     * absent.
      */
     fun smoothFrameAngles(frames: List<FormFrame>): List<FormFrame> {
         if (frames.size < 3) return frames
@@ -104,8 +107,7 @@ object PostureMath {
         for (name in angleNames) {
             var data = frames.map { it.angles[name] ?: Double.NaN }
             data = sparseMedianFilter(data, 3)
-            data = sparseMovingAverage(data, 9)
-            data = sparseMovingAverage(data, 7)
+            data = sparseMovingAverage(data, 3)
             for (i in frames.indices) {
                 if (!data[i].isNaN()) {
                     updatedAngles[i][name] = data[i]
@@ -117,8 +119,8 @@ object PostureMath {
 
     /**
      * Smooth landmark positions across [frames] without mutating the input list.
-     * Only landmarks already present on a frame are smoothed; missing keys are
-     * never invented.
+     * Uses a tight 3-frame moving average so the overlay tracks fast wrist and
+     * elbow movement cleanly without inventing missing keys.
      */
     fun smoothKeyPoints(frames: List<FormFrame>): List<FormFrame> {
         if (frames.size < 3) return frames
@@ -129,8 +131,8 @@ object PostureMath {
         for (name in pointNames) {
             val xData = frames.map { it.keyPoints[name]?.x ?: Double.NaN }
             val yData = frames.map { it.keyPoints[name]?.y ?: Double.NaN }
-            val smoothedX = sparseMovingAverage(xData, 5)
-            val smoothedY = sparseMovingAverage(yData, 5)
+            val smoothedX = sparseMovingAverage(xData, 3)
+            val smoothedY = sparseMovingAverage(yData, 3)
             for (i in frames.indices) {
                 if (frames[i].keyPoints.containsKey(name) &&
                     !smoothedX[i].isNaN() &&
@@ -239,6 +241,41 @@ object PostureMath {
     }
 
     /**
+     * Unified 0–100 phase-window score against a specific pro's phase snapshots.
+     *
+     * Evaluates only the measured throw phases (±1 frame around each phase) so
+     * extra walk-up frames never distort the score, using the same 1.5 pts/deg
+     * penalty rate as [CompositeFormTargets] (and skipping side-view
+     * foreshortened keys only when requested).
+     */
+    fun computePhaseMatchScore(
+        frames: List<FormFrame>,
+        phaseAngles: Map<String, Map<String, Double>>,
+        throwType: String,
+        phaseFrameIndices: Map<String, Int>? = null,
+        penaltyPerDegree: Double = AngleTargetRange.DEFAULT_PENALTY_PER_DEGREE,
+    ): Double? {
+        if (frames.isEmpty() || phaseAngles.isEmpty()) return null
+        val userPhases = extractUserPhaseAngles(
+            frames = frames,
+            throwType = throwType,
+            phaseFrameIndices = phaseFrameIndices,
+            windowRadius = 1,
+        )
+        var sum = 0.0
+        var count = 0
+        for (phaseName in ProBaselineDatabase.phaseNames(throwType)) {
+            val userAngles = userPhases[phaseName] ?: continue
+            val proAngles = phaseAngles[phaseName] ?: continue
+            for (row in comparePhaseAngles(userAngles, proAngles)) {
+                sum += (100.0 - row.difference * penaltyPerDegree).coerceIn(0.0, 100.0)
+                count++
+            }
+        }
+        return if (count > 0) sum / count else null
+    }
+
+    /**
      * Compare a user's angles at one phase against a pro reference, normalizing
      * signed `xFactor` through [ProBaselineDatabase.comparableAngle].
      */
@@ -253,24 +290,54 @@ object PostureMath {
     }
 
     /**
-     * Average user angles at each throw phase.
+     * Average user angles at each of the 4 pro-baseline throw phases.
      *
-     * With [phaseFrameIndices], each phase averages a ±2 frame window around
-     * the measured frame; without it, phases are spaced evenly through the clip.
+     * With [phaseFrameIndices], each phase averages a `±windowRadius` frame window
+     * around the measured frame; without it, phases are spaced evenly through the clip.
      */
     fun extractUserPhaseAngles(
         frames: List<FormFrame>,
         throwType: String,
         phaseFrameIndices: Map<String, Int>?,
+        windowRadius: Int = 2,
+    ): Map<String, Map<String, Double>> = extractPhases(
+        frames = frames,
+        phaseOrder = ProBaselineDatabase.phaseNames(throwType),
+        phaseFrameIndices = phaseFrameIndices,
+        windowRadius = windowRadius,
+    )
+
+    /**
+     * Average user angles across all 5 throw phases — including `plant` — using
+     * a crisp `±1` frame window (~100 ms at 20 fps) so rapid transitions aren't
+     * blurred across neighbouring phases.
+     */
+    fun extractAllPhaseAngles(
+        frames: List<FormFrame>,
+        throwType: String,
+        phaseFrameIndices: Map<String, Int>?,
+        windowRadius: Int = 1,
+    ): Map<String, Map<String, Double>> = extractPhases(
+        frames = frames,
+        phaseOrder = ProBaselineDatabase.markedPhaseNames(throwType),
+        phaseFrameIndices = phaseFrameIndices,
+        windowRadius = windowRadius,
+    )
+
+    private fun extractPhases(
+        frames: List<FormFrame>,
+        phaseOrder: List<String>,
+        phaseFrameIndices: Map<String, Int>?,
+        windowRadius: Int,
     ): Map<String, Map<String, Double>> {
-        val phaseOrder = com.discflightschool.core.baseline.ProBaselineDatabase.phaseNames(throwType)
         val total = frames.size
-        if (total == 0) return emptyMap()
+        if (total == 0 || phaseOrder.isEmpty()) return emptyMap()
+        val radius = windowRadius.coerceAtLeast(0)
         val result = LinkedHashMap<String, Map<String, Double>>()
 
         fun windowAround(centerFrame: Int): List<FormFrame> {
-            val startF = (centerFrame - 2).coerceIn(0, total - 1)
-            val endF = (centerFrame + 2).coerceIn(0, total - 1)
+            val startF = (centerFrame - radius).coerceIn(0, total - 1)
+            val endF = (centerFrame + radius).coerceIn(0, total - 1)
             return frames.subList(startF, endF + 1)
         }
 
@@ -280,9 +347,10 @@ object PostureMath {
                 result[phaseName] = averageAngles(windowAround(centerFrame))
             }
         } else {
-            val phaseT = listOf(0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0)
+            val denom = (phaseOrder.size - 1).coerceAtLeast(1)
             for (i in phaseOrder.indices) {
-                val frameIdx = (phaseT[i] * (total - 1)).roundToInt().coerceIn(0, total - 1)
+                val t = i.toDouble() / denom
+                val frameIdx = (t * (total - 1)).roundToInt().coerceIn(0, total - 1)
                 result[phaseOrder[i]] = averageAngles(windowAround(frameIdx))
             }
         }

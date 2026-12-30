@@ -68,11 +68,13 @@ import kotlin.math.ceil
 fun VideoTrimScreen(
     videoPath: String,
     title: String = "Trim video",
-    confirmLabel: String = "Select phases",
+    confirmLabel: String = "Analyze selected range",
     confirmIcon: ImageVector = Icons.Default.Flag,
+    initialStartMs: Long? = null,
+    initialEndMs: Long? = null,
     /** What comes after the trim, under the slider; given the frame count. */
     nextStepHint: (frameCount: Int) -> String = {
-        "$it frames · next, mark the five key throw phases"
+        "$it frames · phases will auto-detect after analysis"
     },
     onBack: () -> Unit,
     onConfirm: (startMs: Long, endMs: Long, frameCount: Int) -> Unit,
@@ -86,15 +88,22 @@ fun VideoTrimScreen(
     var previewEndMs by remember { mutableStateOf<Long?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(videoPath) {
+    LaunchedEffect(videoPath, initialStartMs, initialEndMs) {
         val duration = container.frameExtractor.durationMs(videoPath)
         if (duration == null || duration <= 0) {
             error = "Could not read this video. Check that it is a supported format."
             return@LaunchedEffect
         }
         durationMs = duration.toFloat()
-        // Default to the first six seconds, or the whole clip when it is shorter.
-        range = 0f..minOf(duration.toFloat(), DEFAULT_RANGE_MS)
+        if (initialStartMs != null && initialEndMs != null && initialEndMs > initialStartMs) {
+            val s = initialStartMs.coerceIn(0L, duration).toFloat()
+            val e = initialEndMs.coerceIn(s.toLong(), duration).toFloat()
+            range = clampTrimRange(0f..durationMs, s..e, durationMs)
+            player.seekTo(range.start.toLong())
+        } else {
+            // Default to the first six seconds, or the whole clip when it is shorter.
+            range = 0f..minOf(duration.toFloat(), DEFAULT_RANGE_MS)
+        }
     }
 
     // Preview plays only the selection, then stops at its end.

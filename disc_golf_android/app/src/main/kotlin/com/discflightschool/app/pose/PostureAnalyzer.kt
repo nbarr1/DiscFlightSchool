@@ -9,6 +9,8 @@ import com.discflightschool.core.geometry.Vec3
 import com.discflightschool.core.math.AngleCalculator
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.FormFrame
+import com.discflightschool.core.posture.AutoPhaseDetector
+import com.discflightschool.core.posture.AutoPhaseResult
 import com.discflightschool.core.posture.LANDMARK_CONFIDENCE_THRESHOLD
 import com.discflightschool.core.posture.PostureMath
 import com.google.android.gms.tasks.Task
@@ -323,6 +325,128 @@ class PostureAnalyzer(
         }
     }
 
+    /** Result of automatic throw-window localization, pose analysis, and 5-phase detection. */
+    data class AutoFormAnalysisResult(
+        val analysis: FormAnalysis,
+        val startMs: Long,
+        val endMs: Long,
+        val autoPhases: AutoPhaseResult?,
+    )
+
+    /**
+     * End-to-end automated analysis for solo tripod clips:
+     * 1. If [videoDurationMs] exceeds [AUTO_COARSE_SCAN_THRESHOLD_MS] (5s), runs
+     *    a fast coarse pose scan (~3 fps) to locate the ~3s active throw window
+     *    so walk-up and walk-back footage are skipped automatically.
+     * 2. Runs dense 20 fps pose analysis over the discovered throw window.
+     * 3. Automatically detects all five throw phases (`reach_back`/`wind_up`,
+     *    `plant`, `power_pocket`, `release`, `follow_through`) via
+     *    [AutoPhaseDetector].
+     */
+    suspend fun analyzeFormAuto(
+        videoPath: String,
+        cacheDir: File,
+        throwType: String,
+        isLeftHanded: Boolean = false,
+        videoDurationMs: Long? = null,
+        onProgress: ((Float) -> Unit)? = null,
+    ): AutoFormAnalysisResult = withContext(Dispatchers.Default) {
+        val duration = videoDurationMs?.takeIf { it > 0L }
+        var windowStartMs = 0L
+        var windowEndMs = duration ?: AUTO_DEFAULT_WINDOW_MS
+        var denseProgressOffset = 0f
+
+        if (duration != null && duration > AUTO_COARSE_SCAN_THRESHOLD_MS) {
+            denseProgressOffset = 0.30f
+            val scanSpanMs = duration.coerceAtMost(AUTO_MAX_SCAN_DURATION_MS)
+            val coarseFps = AUTO_COARSE_SCAN_FPS
+            val coarseMaxFrames = ((scanSpanMs / 1000.0) * coarseFps).toInt().coerceIn(8, AUTO_MAX_COARSE_FRAMES)
+            val scanDir = File(cacheDir, "pose_scan_${System.currentTimeMillis()}")
+            try {
+                currentCoroutineContext().ensureActive()
+                val coarseExtracted = frameSource.extractFrames(
+                    videoPath = videoPath,
+                    outputDir = scanDir,
+                    fps = coarseFps,
+                    maxFrames = coarseMaxFrames,
+                    startMs = 0L,
+                    endMs = scanSpanMs,
+                )
+                val intervalMs = (1000.0 / coarseFps).toLong().coerceAtLeast(1L)
+                val coarseFrames = ArrayList<FormFrame>(coarseExtracted.size)
+                coarseExtracted.forEachIndexed { idx, frame ->
+                    currentCoroutineContext().ensureActive()
+                    onProgress?.invoke(
+                        denseProgressOffset * (idx + 1).toFloat() / coarseExtracted.size.coerceAtLeast(1),
+                    )
+                    val detected = detectorClient.detectFromFile(frame.path)
+                    if (detected != null && detected.points2D.isNotEmpty()) {
+                        coarseFrames += FormFrame(
+                            timestampMs = frame.index * intervalMs,
+                            keyPoints = detected.points2D,
+                            landmarkConf = detected.confidences,
+                            imageWidth = detected.imageWidth,
+                            imageHeight = detected.imageHeight,
+                        )
+                    }
+                }
+                val window = AutoPhaseDetector.locateThrowWindowMs(
+                    coarseFrames = coarseFrames,
+                    videoDurationMs = duration,
+                    isLeftHanded = isLeftHanded,
+                )
+                windowStartMs = window.startMs
+                windowEndMs = window.endMs
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Coarse throw-window scan failed; falling back to opening window", e)
+                windowStartMs = 0L
+                windowEndMs = duration.coerceAtMost(AUTO_FALLBACK_WINDOW_MS)
+            } finally {
+                try {
+                    scanDir.deleteRecursively()
+                } catch (_: Exception) {
+                    // Best-effort cache cleanup.
+                }
+            }
+        }
+
+        val spanMs = (windowEndMs - windowStartMs).coerceAtLeast(500L)
+        val denseFrameCount = ((spanMs + FrameExtractor.POSE_INTERVAL_MS - 1) / FrameExtractor.POSE_INTERVAL_MS)
+            .toInt()
+            .coerceIn(15, AUTO_MAX_DENSE_FRAMES)
+
+        val analysis = analyzeForm(
+            videoPath = videoPath,
+            cacheDir = cacheDir,
+            startMs = windowStartMs,
+            endMs = windowEndMs,
+            frameCount = denseFrameCount,
+            isLeftHanded = isLeftHanded,
+            onProgress = { dense ->
+                onProgress?.invoke(denseProgressOffset + (1f - denseProgressOffset) * dense)
+            },
+        )
+
+        val autoPhases = if (!analysis.isFailed && analysis.frames.isNotEmpty()) {
+            AutoPhaseDetector.detectPhases(
+                frames = analysis.frames,
+                throwType = throwType,
+                isLeftHanded = isLeftHanded,
+            )
+        } else {
+            null
+        }
+
+        AutoFormAnalysisResult(
+            analysis = analysis,
+            startMs = windowStartMs,
+            endMs = windowEndMs,
+            autoPhases = autoPhases,
+        )
+    }
+
     /**
      * Recompute a frame's angles after the user has moved its landmarks.
      *
@@ -445,12 +569,17 @@ class PostureAnalyzer(
             val xFactor = AngleCalculator.xFactor3D(rShoulder, lShoulder, rHip, lHip)
             if (!xFactor.isNaN()) angles["xFactor"] = xFactor
 
-            spineAngle(
-                Vec2(rShoulder.x, rShoulder.y),
-                Vec2(lShoulder.x, lShoulder.y),
-                Vec2(rHip.x, rHip.y),
-                Vec2(lHip.x, lHip.y),
-            )?.let { angles["spineAngle"] = it }
+            val trunk3D = AngleCalculator.trunkInclination3D(rShoulder, lShoulder, rHip, lHip)
+            if (trunk3D.isFinite()) {
+                angles["spineAngle"] = trunk3D
+            } else {
+                spineAngle(
+                    Vec2(rShoulder.x, rShoulder.y),
+                    Vec2(lShoulder.x, lShoulder.y),
+                    Vec2(rHip.x, rHip.y),
+                    Vec2(lHip.x, lHip.y),
+                )?.let { angles["spineAngle"] = it }
+            }
         }
 
         return angles.ifEmpty { null }
@@ -489,6 +618,15 @@ class PostureAnalyzer(
 
         /** Below this, every landmark's depth is effectively zero. */
         private const val MIN_USABLE_DEPTH = 0.01
+
+        /** Clips longer than 5 seconds run a coarse pose scan first to skip solo walk-ups. */
+        internal const val AUTO_COARSE_SCAN_THRESHOLD_MS = 5_000L
+        private const val AUTO_MAX_SCAN_DURATION_MS = 30_000L
+        private const val AUTO_COARSE_SCAN_FPS = 3.0
+        private const val AUTO_MAX_COARSE_FRAMES = 60
+        private const val AUTO_DEFAULT_WINDOW_MS = 4_500L
+        private const val AUTO_FALLBACK_WINDOW_MS = 6_000L
+        private const val AUTO_MAX_DENSE_FRAMES = 120
 
         internal const val USER_SAFE_FAILURE_REASON =
             "Could not complete pose analysis for this clip. Try a shorter or clearer video."

@@ -100,7 +100,7 @@ class PostureAnalysisControllerTest {
     }
 
     @Test
-    fun `failed analysis never scores, coaches, verifies, or saves while real analysis without pro saves null score`() = runTest {
+    fun `failed analysis never scores or saves while real analysis without pro scores against composite targets`() = runTest {
         val store = InMemoryKeyValueStore()
         val history = FormHistoryRepository(store)
         val workbench = WorkbenchState()
@@ -120,7 +120,7 @@ class PostureAnalysisControllerTest {
         assertEquals(-1, workbench.verificationIndex)
         assertTrue(history.sessions.value.isEmpty())
 
-        // Real analysis without a selected pro saves with score = null (not 0.0)
+        // Real analysis without a selected pro scores immediately against CompositeFormTargets
         workbench.proPlayer = null
         workbench.analysis = sampleAnalysis(id = "real-1")
         controller.refreshDerived(persistHistory = true)
@@ -130,12 +130,15 @@ class PostureAnalysisControllerTest {
         assertEquals(1, history.sessions.value.size)
         val saved = history.sessions.value.first()
         assertEquals("real-1", saved.id)
-        assertNull(saved.score)
+        assertNotNull(saved.score)
+        assertTrue(saved.score!! in 0.0..100.0)
         assertNull(saved.proPlayer)
+        assertTrue(workbench.proPhaseAngles.isNotEmpty())
+        assertTrue(workbench.proDataWarnings.isEmpty())
     }
 
     @Test
-    fun `selectPro upserts single session record preserving distanceFeet and clears score on null`() = runTest {
+    fun `selectPro switches between composite target and pro match while preserving distanceFeet`() = runTest {
         val history = FormHistoryRepository(InMemoryKeyValueStore())
         val workbench = WorkbenchState()
         val db = loadRealDatabase()
@@ -146,16 +149,17 @@ class PostureAnalysisControllerTest {
         controller.refreshDerived(persistHistory = true)
         assertTrue(controller.saveDistance("s-1", 345.5))
         assertEquals(1, history.sessions.value.size)
-        assertNull(history.sessions.value.first().score)
+        assertNotNull(history.sessions.value.first().score)
         assertEquals(345.5, history.sessions.value.first().distanceFeet!!, 1e-9)
 
-        // Selecting a pro updates score in-place (still 1 record) and keeps distanceFeet
+        // Selecting a pro updates score in-place (still 1 record), adds 2D caveat, and keeps distanceFeet
         controller.selectPro(pro)
         assertEquals(1, history.sessions.value.size)
         val withPro = history.sessions.value.first()
         assertNotNull(withPro.score)
         assertEquals(pro, withPro.proPlayer)
         assertEquals(345.5, withPro.distanceFeet!!, 1e-9)
+        assertTrue(PostureAnalysisController.PRO_2D_CAVEAT in workbench.proDataWarnings)
 
         // Post-pose-correction refresh updates score & avgAngles in-place
         workbench.analysis = sampleAnalysis(id = "s-1", elbowAngle = 75.0)
@@ -164,10 +168,12 @@ class PostureAnalysisControllerTest {
         assertEquals(75.0, history.sessions.value.first().avgAngles.getValue("rightElbowAngle"), 1e-6)
         assertEquals(345.5, history.sessions.value.first().distanceFeet!!, 1e-9)
 
-        // Clearing pro sets score back to null while preserving distanceFeet
+        // Clearing pro returns to composite target scoring while preserving distanceFeet
         controller.selectPro(null)
         assertEquals(1, history.sessions.value.size)
-        assertNull(history.sessions.value.first().score)
+        assertNotNull(history.sessions.value.first().score)
+        assertNull(history.sessions.value.first().proPlayer)
+        assertTrue(workbench.proDataWarnings.isEmpty())
         assertEquals(345.5, history.sessions.value.first().distanceFeet!!, 1e-9)
     }
 
@@ -193,7 +199,7 @@ class PostureAnalysisControllerTest {
         assertEquals(listOf("Backhand Only Pro", "Both Throws Pro"), controller.state.value.players)
         assertEquals("Backhand Only Pro", workbench.proPlayer)
 
-        // Toggle to Forehand -> Backhand Only Pro dropped, reach_back remapped to wind_up, plant kept
+        // Toggle to Forehand -> Backhand Only Pro dropped, falls back to FH composite score, reach_back -> wind_up
         controller.selectThrowType(ThrowTypes.FOREHAND)
         assertEquals(ThrowTypes.FOREHAND, workbench.throwType)
         assertNull(workbench.proPlayer)
@@ -202,7 +208,7 @@ class PostureAnalysisControllerTest {
         assertNull(workbench.phaseFrameIndices["reach_back"])
         assertEquals(4, workbench.phaseFrameIndices["plant"])
         assertEquals(ThrowTypes.FOREHAND, history.sessions.value.first().throwType)
-        assertNull(history.sessions.value.first().score)
+        assertNotNull(history.sessions.value.first().score)
 
         // Toggle back to Backhand -> wind_up remapped back to reach_back
         controller.selectThrowType(ThrowTypes.BACKHAND)

@@ -49,15 +49,18 @@ import com.discflightschool.app.ui.components.SectionCard
 import com.discflightschool.app.ui.components.readableWidth
 import com.discflightschool.app.ui.theme.AppColors
 import com.discflightschool.core.baseline.ProBaselineDatabase
-import com.discflightschool.core.posture.PhaseAngleComparison
+import com.discflightschool.core.posture.AngleTargetRange
+import com.discflightschool.core.posture.CompositeFormTargets
 import com.discflightschool.core.posture.PostureMath
+import com.discflightschool.core.posture.TargetPhaseComparison
 
 /**
- * The user's angles against the pro's, phase by phase.
+ * Phase-by-phase breakdown of the user's angles against either the default
+ * [CompositeFormTargets] (all five phases including `plant`) or an optionally
+ * chosen individual pro reference.
  *
- * Only the four measured phase snapshots are compared, using the same
- * ±2-frame averaging window and `xFactor` magnitude normalization as the
- * overall deviation score.
+ * Uses the same ±1-frame window and unified 1.5 pts/deg scoring rate as
+ * [PostureAnalysisController] so both screens always agree.
  */
 @Composable
 fun PhaseComparisonScreen(onBack: () -> Unit) {
@@ -72,23 +75,29 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(proName, workbench.throwType) {
-        val database = container.proBaselineRepository.database()
-        proPhaseAngles = if (database != null && proName != null) {
-            database.phaseAnglesWithFallback(proName, workbench.throwType).angles
+        if (proName == null) {
+            proPhaseAngles = emptyMap()
         } else {
-            emptyMap()
+            val database = container.proBaselineRepository.database()
+            proPhaseAngles = database?.phaseAnglesWithFallback(proName, workbench.throwType)?.angles
+                ?: emptyMap()
         }
     }
 
     Scaffold(
-        topBar = { AppTopBar(title = "vs ${proName ?: "pro"}", onBack = onBack) },
+        topBar = {
+            AppTopBar(
+                title = if (proName != null) "vs $proName" else "Target form breakdown",
+                onBack = onBack,
+            )
+        },
     ) { padding ->
         if (analysis == null || analysis.isFailed || analysis.frames.isEmpty()) {
             EmptyState(
                 icon = Icons.AutoMirrored.Filled.CompareArrows,
                 title = if (analysis?.isFailed == true) "Analysis unavailable" else "No analysis available",
                 message = analysis?.failureReason
-                    ?: "Analyze a valid form video before comparing phases.",
+                    ?: "Analyze a valid form video before viewing phase details.",
                 modifier = Modifier.padding(padding),
             ) {
                 Button(onClick = onBack) { Text("Go back") }
@@ -97,36 +106,58 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
         }
 
         val angles = proPhaseAngles
-        if (angles == null) {
+        if (proName != null && angles == null) {
             LoadingState("Loading pro data...", Modifier.padding(padding))
             return@Scaffold
         }
 
-        val userPhaseAngles = remember(analysis, workbench.throwType, phaseFrames) {
-            PostureMath.extractUserPhaseAngles(
-                frames = analysis.frames,
-                throwType = workbench.throwType,
-                phaseFrameIndices = phaseFrames.ifEmpty { null },
-            )
-        }
-        val phases = ProBaselineDatabase.phaseNames(workbench.throwType)
-        val comparisons: List<Pair<String, List<PhaseAngleComparison>>> = phases.mapNotNull { phase ->
-            val userAngles = userPhaseAngles[phase] ?: return@mapNotNull null
-            val proAngles = angles[phase].orEmpty()
-            phase to PostureMath.comparePhaseAngles(userAngles, proAngles)
+        val comparisons: List<Pair<String, List<TargetPhaseComparison>>> = remember(
+            analysis,
+            workbench.throwType,
+            phaseFrames,
+            proName,
+            angles,
+        ) {
+            if (proName != null && angles != null) {
+                val userPhaseAngles = PostureMath.extractUserPhaseAngles(
+                    frames = analysis.frames,
+                    throwType = workbench.throwType,
+                    phaseFrameIndices = phaseFrames.ifEmpty { null },
+                    windowRadius = 1,
+                )
+                ProBaselineDatabase.phaseNames(workbench.throwType).mapNotNull { phase ->
+                    val userAngles = userPhaseAngles[phase] ?: return@mapNotNull null
+                    val proAngles = angles[phase].orEmpty()
+                    val rows = PostureMath.comparePhaseAngles(userAngles, proAngles).map { row ->
+                        TargetPhaseComparison(
+                            angleKey = row.angleKey,
+                            userAngle = row.userAngle,
+                            targetMin = row.proAngle,
+                            targetMax = row.proAngle,
+                            targetIdeal = row.proAngle,
+                        )
+                    }
+                    phase to rows
+                }
+            } else {
+                val userPhaseAngles = PostureMath.extractAllPhaseAngles(
+                    frames = analysis.frames,
+                    throwType = workbench.throwType,
+                    phaseFrameIndices = phaseFrames.ifEmpty { null },
+                    windowRadius = 1,
+                )
+                CompositeFormTargets.targetsFor(workbench.throwType).mapNotNull { (phase, targets) ->
+                    val userAngles = userPhaseAngles[phase] ?: return@mapNotNull null
+                    phase to CompositeFormTargets.compareWithTargets(userAngles, targets)
+                }
+            }
         }
 
-        // No overlap between the marked phases and the pro's data would
-        // otherwise read as a 0% match across 0 angles — a score, not an absence.
         if (comparisons.none { it.second.isNotEmpty() }) {
             EmptyState(
                 icon = Icons.AutoMirrored.Filled.CompareArrows,
                 title = "Nothing to compare yet",
-                message = if (proName == null) {
-                    "Pick a pro on the analysis screen to compare your phases with theirs."
-                } else {
-                    "$proName has no angle data for the phases you marked on this throw type."
-                },
+                message = "Not enough joint landmarks were measured clearly at the throw phases.",
                 modifier = Modifier.padding(padding),
             ) {
                 Button(onClick = onBack) { Text("Go back") }
@@ -144,6 +175,7 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
             item(key = "overall_score") {
                 OverallScoreCard(
                     phases = comparisons.map { it.second },
+                    proName = proName,
                     modifier = Modifier.readableWidth(),
                 )
             }
@@ -153,6 +185,8 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
                 PhaseCard(
                     phase = phase,
                     rows = rows,
+                    isLeftHanded = workbench.isLeftHanded,
+                    targetColumnLabel = if (proName != null) "Pro" else "Target",
                     expanded = expanded[phase] ?: true,
                     onToggle = { expanded[phase] = !(expanded[phase] ?: true) },
                     modifier = Modifier.readableWidth(),
@@ -162,21 +196,23 @@ fun PhaseComparisonScreen(onBack: () -> Unit) {
     }
 }
 
-/** A match percentage from the mean absolute difference across the angles. */
-private fun matchPercent(rows: List<PhaseAngleComparison>): Double {
+/** Unified score from mean degrees outside target band (1.5 pts per degree). */
+private fun matchPercent(rows: List<TargetPhaseComparison>): Double {
     if (rows.isEmpty()) return 0.0
-    val averageDifference = rows.sumOf { it.difference } / rows.size
-    return (100 - averageDifference).coerceIn(0.0, 100.0)
+    return rows.sumOf { row ->
+        (100.0 - row.difference * AngleTargetRange.DEFAULT_PENALTY_PER_DEGREE).coerceIn(0.0, 100.0)
+    } / rows.size
 }
 
 @Composable
 private fun OverallScoreCard(
-    phases: List<List<PhaseAngleComparison>>,
+    phases: List<List<TargetPhaseComparison>>,
+    proName: String?,
     modifier: Modifier = Modifier,
 ) {
     val rows = phases.flatten()
-    val averageDifference = if (rows.isEmpty()) 0.0 else rows.sumOf { it.difference } / rows.size
-    val match = (100 - averageDifference).coerceIn(0.0, 100.0)
+    val averageOutside = if (rows.isEmpty()) 0.0 else rows.sumOf { it.difference } / rows.size
+    val match = matchPercent(rows)
 
     SectionCard(modifier = modifier) {
         Column(
@@ -184,7 +220,7 @@ private fun OverallScoreCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Overall form match",
+                if (proName != null) "Overall match vs $proName" else "Overall target form score",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -197,8 +233,13 @@ private fun OverallScoreCard(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "Average phase difference: ${Formatting.degrees(averageDifference)} across " +
-                    "${rows.size} angles (1% per degree off pro, ±2-frame window)",
+                if (proName != null) {
+                    "Average difference: ${Formatting.degrees(averageOutside)} across ${rows.size} angles " +
+                        "(±1-frame phase window)"
+                } else {
+                    "Average outside target band: ${Formatting.degrees(averageOutside)} across " +
+                        "${rows.size} measurements (angles inside range score 100%)"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -210,7 +251,9 @@ private fun OverallScoreCard(
 @Composable
 private fun PhaseCard(
     phase: String,
-    rows: List<PhaseAngleComparison>,
+    rows: List<TargetPhaseComparison>,
+    isLeftHanded: Boolean,
+    targetColumnLabel: String,
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -240,7 +283,7 @@ private fun PhaseCard(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        "Phase match: ${match.toInt()}%",
+                        "Phase score: ${match.toInt()}%",
                         style = MaterialTheme.typography.bodySmall,
                         color = matchColor(match),
                         fontWeight = FontWeight.SemiBold,
@@ -256,10 +299,10 @@ private fun PhaseCard(
             AnimatedVisibility(expanded) {
                 Column(Modifier.padding(top = 8.dp)) {
                     Row(Modifier.fillMaxWidth()) {
-                        HeaderCell("Angle", 2.5f)
-                        HeaderCell("You", 1.2f, TextAlign.Center)
-                        HeaderCell("Pro", 1.2f, TextAlign.Center)
-                        HeaderCell("Diff", 1.2f, TextAlign.Center)
+                        HeaderCell("Angle", 2.3f)
+                        HeaderCell("You", 1.0f, TextAlign.Center)
+                        HeaderCell(targetColumnLabel, 1.5f, TextAlign.Center)
+                        HeaderCell("Off", 1.0f, TextAlign.Center)
                     }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     rows.forEach { row ->
@@ -268,12 +311,20 @@ private fun PhaseCard(
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp),
                         ) {
-                            BodyCell(Formatting.angleLabel(row.angleKey), 2.5f)
-                            BodyCell("${row.userAngle.toInt()}°", 1.2f, TextAlign.Center)
-                            BodyCell("${row.proAngle.toInt()}°", 1.2f, TextAlign.Center)
+                            BodyCell(Formatting.angleLabel(row.angleKey, isLeftHanded), 2.3f)
+                            BodyCell("${row.userAngle.toInt()}°", 1.0f, TextAlign.Center)
                             BodyCell(
-                                text = "${row.difference.toInt()}°",
-                                weight = 1.2f,
+                                if (row.isPointTarget) {
+                                    "${row.targetIdeal.toInt()}°"
+                                } else {
+                                    "${row.targetMin.toInt()}–${row.targetMax.toInt()}°"
+                                },
+                                1.5f,
+                                TextAlign.Center,
+                            )
+                            BodyCell(
+                                text = if (row.difference < 0.5) "In" else "${row.difference.toInt()}°",
+                                weight = 1.0f,
                                 align = TextAlign.Center,
                                 color = differenceColor(row.difference),
                                 bold = true,
@@ -320,13 +371,13 @@ private fun RowScope.BodyCell(
 }
 
 private fun differenceColor(difference: Double): Color = when {
-    difference < 10 -> AppColors.Good
-    difference < 25 -> AppColors.Warning
+    difference < 8 -> AppColors.Good
+    difference < 20 -> AppColors.Warning
     else -> AppColors.Bad
 }
 
 private fun matchColor(match: Double): Color = when {
-    match >= 90 -> AppColors.Good
-    match >= 75 -> AppColors.Warning
+    match >= 85 -> AppColors.Good
+    match >= 70 -> AppColors.Warning
     else -> AppColors.Bad
 }

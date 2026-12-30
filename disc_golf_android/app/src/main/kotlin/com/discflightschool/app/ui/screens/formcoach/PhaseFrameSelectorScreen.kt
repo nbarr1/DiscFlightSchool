@@ -133,7 +133,7 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
         }
     }
 
-    val allMarked = phases.all { it in marks }
+    val allMarked = marks.isNotEmpty()
 
     fun analyze() {
         // A phase marked on the last frame converts to an index one past the
@@ -145,7 +145,33 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
     }
 
     Scaffold(
-        topBar = { AppTopBar(title = "Select phase frames", onBack = onBack) },
+        topBar = {
+            AppTopBar(title = "Adjust phase frames", onBack = onBack) {
+                val existingAnalysis = workbench.analysis
+                if (existingAnalysis != null && !existingAnalysis.isFailed && existingAnalysis.frames.isNotEmpty()) {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            val detected = com.discflightschool.core.posture.AutoPhaseDetector.detectPhases(
+                                frames = existingAnalysis.frames,
+                                throwType = workbench.throwType,
+                                isLeftHanded = workbench.isLeftHanded,
+                            )
+                            marks.clear()
+                            detected.phaseFrameIndices.forEach { (phase, idx) ->
+                                if (phase in phases) {
+                                    val ts = (startMs + idx * com.discflightschool.app.video.FrameExtractor.POSE_INTERVAL_MS)
+                                        .coerceIn(startMs, endMs.coerceAtLeast(startMs))
+                                    marks[phase] = ts
+                                }
+                            }
+                            persistMarks()
+                        },
+                    ) {
+                        Text("Auto-detect")
+                    }
+                }
+            }
+        },
     ) { padding ->
         // On a short, wide window (a phone in landscape) the controls move to a
         // scrolling side column. Stacked under the video, they would leave the
@@ -299,14 +325,7 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                val remaining = phases.count { it !in marks }
-                Text(
-                    when (remaining) {
-                        0 -> "Analyze form"
-                        1 -> "Mark 1 more phase"
-                        else -> "Mark $remaining more phases"
-                    },
-                )
+                Text(if (allMarked) "Save phase frames" else "Tap any phase card to mark it")
             }
         }
     }
@@ -369,9 +388,14 @@ private fun PhaseCard(phase: String, markedAtMs: Long?, onMark: () -> Unit) {
     }
 }
 
-/** What an unmarked phase card asks for. */
+/** Beginner-friendly cue describing what each phase looks like on video. */
 private fun phaseHint(phase: String): String = when (phase) {
+    "reach_back" -> "Disc reaches farthest back away from target"
+    "wind_up" -> "Disc coiled back before forward forehand snap"
     ProBaselineDatabase.PLANT -> "First frame the front foot touches the ground"
+    "power_pocket" -> "Disc tucked at chest with ~90° elbow"
+    "release" -> "Frame the disc leaves your hand"
+    "follow_through" -> "Arm swings across after release"
     else -> "Tap to mark this frame"
 }
 

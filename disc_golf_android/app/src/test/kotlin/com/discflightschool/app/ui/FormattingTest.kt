@@ -85,10 +85,14 @@ class FormattingTest {
     }
 
     @Test
-    fun `phase and angle labels are readable`() {
+    fun `phase and angle labels are readable and mirror left-handed labels accurately`() {
         assertEquals("Follow through", Formatting.phaseLabel("follow_through"))
         assertEquals("Reach back", Formatting.phaseLabel("reach_back"))
         assertEquals("Right elbow", Formatting.angleLabel("rightElbowAngle"))
+        assertEquals("Left elbow", Formatting.angleLabel("rightElbowAngle", isLeftHanded = true))
+        assertEquals("Right knee", Formatting.angleLabel("leftKneeAngle", isLeftHanded = true))
+        assertEquals("Left shoulder", Formatting.angleLabel("rightShoulderAngle", isLeftHanded = true))
+        assertEquals("Trunk lean", Formatting.angleLabel("spineAngle", isLeftHanded = true))
         assertEquals("Hip-shoulder separation", Formatting.angleLabel("xFactor"))
         // An angle the pro database adds later still renders as something.
         assertEquals("wristAngle", Formatting.angleLabel("wristAngle"))

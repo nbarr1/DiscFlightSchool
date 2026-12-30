@@ -124,12 +124,16 @@ class PostureMathTest {
             mapOf(
                 "rightKneeAngle" to 15.0,
                 "rightElbowAngle" to 5.0,
-                "spineAngle" to 10.0,
+                "spineAngle" to 5.0,
             ),
         )
         assertFalse(result.containsKey("rightKneeAngle"))
         assertFalse(result.containsKey("rightElbowAngle"))
         assertFalse(result.containsKey("spineAngle"))
+
+        // Valid forehand sidearm lean (24°) must be preserved (no longer dropped by old 40° floor).
+        val fhLean = PostureMath.clampToPhysiologicalLimits(mapOf("spineAngle" to 24.0))
+        assertEquals(24.0, fhLean.getValue("spineAngle"), 0.0)
     }
 
     @Test

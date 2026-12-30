@@ -132,7 +132,10 @@
         "Posterior deltoid peaks at 50.3% for follow-through",
         "High individual variability (ICC 0.03-0.35) means personalized coaching matters"
       ],
-      "sourceIds": ["holcomb_2023", "attias_2024"]
+      "sourceIds": [
+        "holcomb_2023",
+        "attias_2024"
+      ]
     },
     {
       "id": "bio_faq_2",
@@ -146,7 +149,9 @@
         "Skipping or shortcutting phases directly reduces distance",
         "First standardized kinematic framework for disc golf (2007)"
       ],
-      "sourceIds": ["greenway_2007"]
+      "sourceIds": [
+        "greenway_2007"
+      ]
     },
     {
       "id": "bio_faq_3",
@@ -160,7 +165,10 @@
         "32% speed gap and 45% spin gap between skill extremes",
         "Spin correlation with skill (r=0.77) stronger than speed (r=0.72)"
       ],
-      "sourceIds": ["turner_2024", "attias_2024"]
+      "sourceIds": [
+        "turner_2024",
+        "attias_2024"
+      ]
     },
     {
       "id": "bio_faq_4",
@@ -174,7 +182,9 @@
         "Greater horizontal ground reaction forces = more speed (r=0.732)",
         "Mean launch speed of 30.7 m/s across tested players"
       ],
-      "sourceIds": ["tervonen_2025"]
+      "sourceIds": [
+        "tervonen_2025"
+      ]
     },
     {
       "id": "bio_faq_5",
@@ -188,7 +198,9 @@
         "Too far inward reduces both spin and speed",
         "Pattern consistent across beginner and advanced players"
       ],
-      "sourceIds": ["koch_2024"]
+      "sourceIds": [
+        "koch_2024"
+      ]
     },
     {
       "id": "bio_faq_6",
@@ -202,7 +214,9 @@
         "Grip strength and muscle mass do NOT correlate with distance",
         "Form and technique are more protective than strength training"
       ],
-      "sourceIds": ["giles_2024"]
+      "sourceIds": [
+        "giles_2024"
+      ]
     },
     {
       "id": "bio_faq_7",
@@ -216,7 +230,9 @@
         "Static balance showed no significant difference from non-players",
         "Older players gain less balance benefit — supplement with targeted training"
       ],
-      "sourceIds": ["kannankunni_2025"]
+      "sourceIds": [
+        "kannankunni_2025"
+      ]
     },
     {
       "id": "bio_tip_1",
@@ -225,7 +241,9 @@
       "question": "Sequential Muscle Activation",
       "answer": "The backhand throw follows a precise activation order: triceps first, forearm extensors second, posterior deltoid last. Practice smooth, sequential engagement rather than trying to fire everything at once.",
       "keyFindings": [],
-      "sourceIds": ["holcomb_2023"]
+      "sourceIds": [
+        "holcomb_2023"
+      ]
     },
     {
       "id": "bio_tip_2",
@@ -234,7 +252,9 @@
       "question": "Spin Beats Speed",
       "answer": "Spin rate correlates more strongly with skill level (r=0.77) than launch speed (r=0.72). Prioritize clean releases that generate consistent spin over raw arm speed.",
       "keyFindings": [],
-      "sourceIds": ["turner_2024"]
+      "sourceIds": [
+        "turner_2024"
+      ]
     },
     {
       "id": "bio_tip_3",
@@ -243,7 +263,9 @@
       "question": "Push Through, Don't Brake",
       "answer": "Players who generate lower braking force on their plant foot throw faster (r=-0.748). Focus on explosive knee extension through the plant step rather than slamming the brakes.",
       "keyFindings": [],
-      "sourceIds": ["tervonen_2025"]
+      "sourceIds": [
+        "tervonen_2025"
+      ]
     },
     {
       "id": "bio_tip_4",
@@ -252,7 +274,9 @@
       "question": "Form Over Strength",
       "answer": "Grip strength, lean body mass, and raw torque show no significant correlation with throwing distance. Technique and kinetic chain efficiency matter far more than time in the gym.",
       "keyFindings": [],
-      "sourceIds": ["giles_2024"]
+      "sourceIds": [
+        "giles_2024"
+      ]
     },
     {
       "id": "bio_tip_5",
@@ -261,7 +285,9 @@
       "question": "Maximize Trunk Rotation",
       "answer": "Higher-rated players generate greater trunk rotation range and velocity. Core mobility and rotational power are primary differentiators between beginners and advanced throwers.",
       "keyFindings": [],
-      "sourceIds": ["attias_2024"]
+      "sourceIds": [
+        "attias_2024"
+      ]
     },
     {
       "id": "flight_faq_1",
@@ -275,7 +301,9 @@
         "Clear inverse relationship between drag minimization and lift maximization",
         "Disc shape directly determines lift, drag, and moment coefficients"
       ],
-      "sourceIds": ["immonen_2021"]
+      "sourceIds": [
+        "immonen_2021"
+      ]
     },
     {
       "id": "flight_faq_2",
@@ -289,7 +317,9 @@
         "Wear and warping further alter aerodynamic profiles",
         "Release angle, spin, and velocity variations amplify these differences"
       ],
-      "sourceIds": ["giljarhus_2022"]
+      "sourceIds": [
+        "giljarhus_2022"
+      ]
     },
     {
       "id": "flight_faq_3",
@@ -303,7 +333,10 @@
         "Small parameter variations produce dramatically different trajectories",
         "Tested at Reynolds number 3.78x10^5 (typical throwing speeds of ~27 m/s)"
       ],
-      "sourceIds": ["giljarhus_2022", "koch_2024"]
+      "sourceIds": [
+        "giljarhus_2022",
+        "koch_2024"
+      ]
     },
     {
       "id": "flight_faq_4",
@@ -317,7 +350,9 @@
         "Linear correlation confirmed between angular and translational speeds",
         "Results held across both beginner and advanced skill levels"
       ],
-      "sourceIds": ["koch_2024"]
+      "sourceIds": [
+        "koch_2024"
+      ]
     },
     {
       "id": "flight_tip_1",
@@ -326,7 +361,9 @@
       "question": "Match Disc to Arm Speed",
       "answer": "If you lack the arm speed for high-speed drivers (>25 m/s), a midrange or fairway driver may actually fly farther. Drivers need high velocity to engage their low-drag design — thrown slowly, they just fade out.",
       "keyFindings": [],
-      "sourceIds": ["immonen_2021"]
+      "sourceIds": [
+        "immonen_2021"
+      ]
     },
     {
       "id": "flight_tip_2",
@@ -335,7 +372,9 @@
       "question": "Disc Condition Matters",
       "answer": "Manufacturing variations of just 3 mm in disc height change flight characteristics significantly. Worn, dented, or warped discs don't fly like new ones. Test your discs periodically and retire those that have changed.",
       "keyFindings": [],
-      "sourceIds": ["giljarhus_2022"]
+      "sourceIds": [
+        "giljarhus_2022"
+      ]
     },
     {
       "id": "flight_tip_3",
@@ -344,7 +383,10 @@
       "question": "Consistency Beats Selection",
       "answer": "Small variations in release angle, spin rate, and velocity produce dramatically different trajectories. A consistent release with a midrange will beat an inconsistent release with a driver every time.",
       "keyFindings": [],
-      "sourceIds": ["giljarhus_2022", "koch_2024"]
+      "sourceIds": [
+        "giljarhus_2022",
+        "koch_2024"
+      ]
     },
     {
       "id": "strategy_faq_1",
@@ -358,7 +400,10 @@
         "Overstable vs understable determined by moment coefficients",
         "Midranges offer better lift-to-drag ratio at moderate speeds"
       ],
-      "sourceIds": ["immonen_2021", "turner_2024"]
+      "sourceIds": [
+        "immonen_2021",
+        "turner_2024"
+      ]
     },
     {
       "id": "strategy_faq_2",
@@ -372,7 +417,9 @@
         "Forehand speed correlation: r=0.63 (weaker)",
         "Forehand spin correlation: r=0.43 (much weaker)"
       ],
-      "sourceIds": ["turner_2024"]
+      "sourceIds": [
+        "turner_2024"
+      ]
     },
     {
       "id": "strategy_faq_3",
@@ -386,7 +433,9 @@
         "Elite (>999 PDGA): 30.16 m/s speed, 1332 rpm spin",
         "~32% speed difference between bottom and top tier"
       ],
-      "sourceIds": ["turner_2024"]
+      "sourceIds": [
+        "turner_2024"
+      ]
     },
     {
       "id": "strategy_tip_1",
@@ -395,7 +444,9 @@
       "question": "Speed Benchmarks by Rating",
       "answer": "Under 900 PDGA: aim for 23+ m/s. 900-950: aim for 24-26 m/s. 950-999: aim for 27+ m/s. Use these as tangible goals for your fieldwork sessions.",
       "keyFindings": [],
-      "sourceIds": ["turner_2024"]
+      "sourceIds": [
+        "turner_2024"
+      ]
     },
     {
       "id": "strategy_tip_2",
@@ -404,7 +455,9 @@
       "question": "Disc Down for Accuracy",
       "answer": "When accuracy matters more than distance, use a disc one category slower than you think you need. The higher lift coefficient of midranges and putters provides more predictable flight at moderate arm speeds.",
       "keyFindings": [],
-      "sourceIds": ["immonen_2021"]
+      "sourceIds": [
+        "immonen_2021"
+      ]
     },
     {
       "id": "strategy_tip_3",
@@ -413,7 +466,9 @@
       "question": "Prioritize Backhand Mastery",
       "answer": "Backhand metrics correlate more strongly with PDGA rating (spin r=0.77) than forehand (spin r=0.43). Build a reliable backhand before splitting practice time with forehand development.",
       "keyFindings": [],
-      "sourceIds": ["turner_2024"]
+      "sourceIds": [
+        "turner_2024"
+      ]
     },
     {
       "id": "strategy_tip_4",
@@ -422,7 +477,9 @@
       "question": "Wind Strategy by Disc Design",
       "answer": "Overstable discs have higher moment coefficients, making them fight headwinds and maintain their line. In strong wind, disc up in stability rather than disc up in speed.",
       "keyFindings": [],
-      "sourceIds": ["giljarhus_2022"]
+      "sourceIds": [
+        "giljarhus_2022"
+      ]
     },
     {
       "id": "mental_faq_1",
@@ -436,7 +493,9 @@
         "Fixation count is more predictive than quiet eye duration",
         "Quiet eye control becomes statistically significant beyond 15 meters"
       ],
-      "sourceIds": ["hirvonen_2025"]
+      "sourceIds": [
+        "hirvonen_2025"
+      ]
     },
     {
       "id": "mental_faq_2",
@@ -450,7 +509,9 @@
         "Visual discipline, not visual duration, separates skill levels",
         "Gaze control is a trainable skill independent of physical ability"
       ],
-      "sourceIds": ["hirvonen_2025"]
+      "sourceIds": [
+        "hirvonen_2025"
+      ]
     },
     {
       "id": "mental_faq_3",
@@ -464,7 +525,9 @@
         "Visual focus naturally degrades at longer distances",
         "Targeted practice at 15-20m with gaze focus improves performance"
       ],
-      "sourceIds": ["hirvonen_2025"]
+      "sourceIds": [
+        "hirvonen_2025"
+      ]
     },
     {
       "id": "mental_tip_1",
@@ -473,7 +536,9 @@
       "question": "Lock Your Gaze",
       "answer": "Fewer eye movements between release and landing correlate with better putting results. Pick your target, lock on, and resist the urge to track the disc or scan the chains.",
       "keyFindings": [],
-      "sourceIds": ["hirvonen_2025"]
+      "sourceIds": [
+        "hirvonen_2025"
+      ]
     },
     {
       "id": "mental_tip_2",
@@ -482,7 +547,9 @@
       "question": "Long Putt Focus Drill",
       "answer": "Quiet eye control becomes critical beyond 15 meters. Practice circle-two putts specifically focusing on maintaining your gaze on the target through the entire release motion.",
       "keyFindings": [],
-      "sourceIds": ["hirvonen_2025"]
+      "sourceIds": [
+        "hirvonen_2025"
+      ]
     },
     {
       "id": "mental_tip_3",
@@ -491,7 +558,115 @@
       "question": "Gaze Discipline Is Trainable",
       "answer": "Research shows minimal difference in how long pros vs amateurs look at the target. The difference is fixation efficiency — fewer unnecessary eye shifts. This is a skill you can train without physical athleticism.",
       "keyFindings": [],
-      "sourceIds": ["hirvonen_2025"]
+      "sourceIds": [
+        "hirvonen_2025"
+      ]
+    },
+    {
+      "id": "drill_plant_brace",
+      "category": "biomechanics",
+      "type": "tip",
+      "question": "Drill: Lead-Foot Plant & Bracing (Push Through, Don't Collapse)",
+      "answer": "A firm front-leg brace transfers forward run-up momentum into rotational whip instead of leaking energy past the teepad. Research by Tervonen (2025) shows faster throwers keep a strong, extending lead leg through the plant rather than collapsing over a bent knee or jamming the heel straight into the ground.\n\nHow to practice this drill (10–15 throws):\n1. Start from a standstill with your lead foot slightly staggered closed (10–15° ahead of your back toe) and knees softly athletic.\n2. Shift weight onto the ball and outside edge of your front foot, then feel your lead knee firm up and extend as your hips clear.\n3. Finish balanced on your front leg so your back foot lifts off the ground naturally after release — if you stumble forward over your toes, slow your walk-up by half.\n4. Film 3 throws from the 3/4 rear angle and verify your front leg firms up from plant through release.",
+      "keyFindings": [
+        "Step 1: Practice standstill throws first so you feel the front leg catch and redirect your momentum",
+        "Step 2: Plant slightly staggered closed (not open toward the target) to let your hips load before rotating",
+        "Step 3: Drive the lead knee toward firm extension from plant to release instead of collapsing forward",
+        "Step 4: Keep walk-up speed controlled until you finish balanced on your front foot after every throw"
+      ],
+      "sourceIds": [
+        "tervonen_2025",
+        "kannankunni_2025"
+      ]
+    },
+    {
+      "id": "drill_power_pocket",
+      "category": "biomechanics",
+      "type": "tip",
+      "question": "Drill: Backhand Power Pocket & Anti-Rounding (90° Elbow Lever)",
+      "answer": "Rounding happens when the disc wraps behind your back and swings in an arc around your torso instead of moving in a clean line into the chest pocket. Keeping your throwing shoulder near 90° from your torso and letting your elbow bend to roughly 90° at the power pocket creates a compact lever that whips out cleanly at release.\n\nHow to practice this drill (10–15 throws):\n1. Hold a putter or neutral midrange and take a slow standstill reach-back slightly away from your chest (not tucked behind your spine).\n2. Lead the forward swing with your elbow—imagine elbowing a heavy door open in front of your chest—while keeping your shoulder angle near 90°.\n3. Pause twice in slow motion with the disc right in front of your right pec (left pec for lefties), checking that your upper arm and forearm form roughly a right angle.\n4. On the third rep, accelerate smoothly out of that pocket into full extension toward the target.",
+      "keyFindings": [
+        "Step 1: Reach slightly out from your chest so there is a clear straight path between disc and target",
+        "Step 2: Lead the pull with the elbow while keeping ~90° between upper arm and torso to prevent rounding",
+        "Step 3: Pause in the chest pocket on rehearsal swings before throwing at 60–70% power",
+        "Step 4: Let the forearm whip out cleanly from the pocket rather than muscling the disc from the shoulder"
+      ],
+      "sourceIds": [
+        "holcomb_2023",
+        "greenway_2007",
+        "turner_2024"
+      ]
+    },
+    {
+      "id": "drill_forehand_snap",
+      "category": "biomechanics",
+      "type": "tip",
+      "question": "Drill: Forehand Elbow Tuck & Clean Wrist Snap",
+      "answer": "Clean forehand distance comes from keeping your elbow close to your lead hip/ribs as the torso rotates, then snapping the forearm and wrist through on a single plane without rolling your wrist over. Leading with the shoulder too early or letting the elbow fly wide causes off-axis wobble and elbow strain.\n\nHow to practice this drill (10–15 throws):\n1. Use an understable or neutral putter/midrange from a standstill—it gives instant feedback if you roll your wrist.\n2. Keep your palm facing slightly upward through the entire swing and tuck your throwing elbow near your hip as you step forward with your opposite foot.\n3. Deliver the disc with a crisp wrist snap while keeping your palm facing the sky on the follow-through.\n4. Start at 100–150 feet focusing on zero wobble before adding step-up speed.",
+      "keyFindings": [
+        "Step 1: Throw neutral putters or midranges at 50% power to expose wobble immediately",
+        "Step 2: Lead with your tucked elbow near your hip rather than swinging a straight arm wide",
+        "Step 3: Keep your palm facing upward through release and follow-through to prevent wrist roll",
+        "Step 4: Prioritize smooth spin and clean plane over max effort to protect your elbow joint"
+      ],
+      "sourceIds": [
+        "turner_2024",
+        "giles_2024",
+        "hirvonen_2025"
+      ]
+    },
+    {
+      "id": "drill_posture_nose_angle",
+      "category": "biomechanics",
+      "type": "tip",
+      "question": "Drill: Athletic Spine Posture & Nose-Down Release",
+      "answer": "Standing stiffly upright or dipping your shoulders late during the pull tilts the swing plane upward, causing nose-up stalls that rob 50+ feet of distance. Maintaining a steady athletic hinge from the hips—combined with pouring the coffee with your wrist and firm thumb pressure near the rim—keeps the disc flying flat and penetrating.\n\nHow to practice this drill (10–15 throws):\n1. Set a slight athletic bend at your hips (like guarding someone in basketball) and hold that exact spine angle from reach-back through release.\n2. Place your thumb roughly 1 inch (2.5–3 cm) inward from the outer rim edge and angle your wrist slightly down ('pour the coffee').\n3. On hyzer throws, hinge more from the hips rather than dropping your throwing shoulder; on flat throws, keep the pull level from chest to release.\n4. Watch the first 50 feet of flight: the disc should climb gently without exposing the underside to the wind.",
+      "keyFindings": [
+        "Step 1: Maintain one steady hip hinge from reach-back through release instead of bobbing upright",
+        "Step 2: Position your thumb ~3 cm inside the rim and tilt the wrist slightly downward to keep the nose down",
+        "Step 3: Control hyzer and anhyzer angles with your torso hinge rather than dipping your elbow",
+        "Step 4: Verify on video that your swing stays on a clean plane without dipping low-to-high at release"
+      ],
+      "sourceIds": [
+        "giljarhus_2022",
+        "koch_2024",
+        "attias_2024"
+      ]
+    },
+    {
+      "id": "drill_hip_shoulder_timing",
+      "category": "biomechanics",
+      "type": "tip",
+      "question": "Drill: X-Step Timing & Hip-Shoulder Separation",
+      "answer": "Elite throwers generate power from the ground up: the hips begin turning forward just as the front foot plants while the shoulders and disc stay coiled back a split-second longer. Rushing the upper body ahead of the plant foot collapses hip-shoulder separation and turns the throw into all arm.\n\nHow to practice this drill (10–15 throws):\n1. Slow your X-step to a deliberate walking pace—keep the crossing step compact so your hips turn sideways rather than backward too early.\n2. Time your peak reach-back to happen right as your front foot touches the ground, never earlier.\n3. Let your front heel drop and your hips start opening before you pull the disc forward into the power pocket.\n4. Film from the 3/4 rear angle and verify your shoulders stay coiled as your front foot plants.",
+      "keyFindings": [
+        "Step 1: Take smaller, slower X-steps so your weight stays centered between your feet",
+        "Step 2: Sync maximum reach-back with the exact moment your front foot plants on the ground",
+        "Step 3: Initiate the forward swing from the hips and core before accelerating the arm",
+        "Step 4: Avoid looking back too early—let your head turn naturally with your shoulders on the reach-back"
+      ],
+      "sourceIds": [
+        "attias_2024",
+        "greenway_2007",
+        "tervonen_2025"
+      ]
+    },
+    {
+      "id": "drill_off_arm",
+      "category": "biomechanics",
+      "type": "tip",
+      "question": "Drill: Off-Arm Punch & Rotational Speed",
+      "answer": "A trailing off-arm hanging behind your body acts like an anchor that slows shoulder rotation and pulls your posture off-plane. Driving the off-arm downward and inward toward your front hip right as the plant foot lands acts like a figure skater pulling their arms in—accelerating torso rotation effortlessly.\n\nHow to practice this drill (10–15 throws):\n1. During your reach-back, keep your non-throwing arm relaxed and slightly away from your ribs.\n2. Just as your lead foot plants, punch your off-hand straight down toward your front thigh/pocket close to your body.\n3. Keep the off-arm tight to your side until after the disc releases so it never drags behind your back.\n4. Notice how much faster your shoulders clear without swinging harder with your throwing arm.",
+      "keyFindings": [
+        "Step 1: Keep your off-arm off the disc once your reach-back begins",
+        "Step 2: Drive the off-hand down close to your front hip right as the lead foot plants",
+        "Step 3: Keep the off-arm tight to your torso through the pocket to speed up rotation cleanly",
+        "Step 4: Let the off-arm swing naturally into balance only after the disc has left your hand"
+      ],
+      "sourceIds": [
+        "greenway_2007",
+        "attias_2024"
+      ]
     }
   ]
 }

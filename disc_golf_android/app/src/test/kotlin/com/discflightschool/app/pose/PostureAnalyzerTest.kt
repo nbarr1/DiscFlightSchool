@@ -344,6 +344,43 @@ class PostureAnalyzerTest {
     }
 
     @Test
+    fun `analyzeFormAuto runs coarse scan on longer solo clips and auto-detects 5 throw phases`() = runTest {
+        var extractCalls = 0
+        val source = FakeFrameSource { _, _, fps, maxFrames, _, _ ->
+            extractCalls++
+            val count = if (fps <= 5.0) 15 else 20
+            (0 until count.coerceAtMost(maxFrames)).map { idx ->
+                ExtractedFrame(idx, "call${extractCalls}_f$idx.jpg")
+            }
+        }
+        val detector = FakeDetectorClient { path ->
+            // Simulate a fast wrist whip around frame 10 of the coarse scan.
+            val pose = fullPose(zScale = 20.0)
+            if (path.startsWith("call1_f10")) {
+                val shifted2D = pose.points2D + ("PoseLandmarkType.rightWrist" to Vec2(520.0, 180.0))
+                pose.copy(points2D = shifted2D)
+            } else {
+                pose
+            }
+        }
+        val analyzer = PostureAnalyzer(source, detector)
+
+        val autoResult = analyzer.analyzeFormAuto(
+            videoPath = "/tmp/solo_tripod.mp4",
+            cacheDir = tempFolder.root,
+            throwType = com.discflightschool.core.model.ThrowTypes.BACKHAND,
+            isLeftHanded = false,
+            videoDurationMs = 12_000L,
+        )
+
+        assertEquals("Expected coarse scan + dense analysis passes", 2, extractCalls)
+        assertFalse(autoResult.analysis.isFailed)
+        assertNotNull(autoResult.autoPhases)
+        assertEquals(5, autoResult.autoPhases!!.phaseFrameIndices.size)
+        assertTrue(autoResult.endMs > autoResult.startMs)
+    }
+
+    @Test
     fun `close delegates to detector client`() {
         val detector = FakeDetectorClient { null }
         val analyzer = PostureAnalyzer(FakeFrameSource { _, _, _, _, _, _ -> emptyList() }, detector)

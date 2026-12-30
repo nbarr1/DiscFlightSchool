@@ -48,7 +48,7 @@ class KnowledgeBaseAssetTest {
     fun `parses bundled knowledge_base json with complete referential integrity`() {
         assertEquals(11, kb.studies.size)
         assertEquals(4, kb.categories.size)
-        assertEquals(32, kb.articles.size)
+        assertEquals(38, kb.articles.size)
 
         val studyIds = kb.studies.map { it.id }
         val categoryIds = kb.categories.map { it.id }
@@ -66,6 +66,9 @@ class KnowledgeBaseAssetTest {
             assertTrue("Article ${article.id} has invalid type ${article.type}", article.isFaq || article.isTip)
             for (sourceId in article.sourceIds) {
                 assertTrue("Article ${article.id} references unknown study $sourceId", sourceId in validStudies)
+            }
+            if (article.id.startsWith("drill_")) {
+                assertTrue("Drill ${article.id} should include step-by-step keyFindings", article.keyFindings.size >= 3)
             }
         }
     }
