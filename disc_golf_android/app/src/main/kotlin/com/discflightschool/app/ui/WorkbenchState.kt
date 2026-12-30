@@ -7,8 +7,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.discflightschool.core.baseline.ProBaselineDatabase
 import com.discflightschool.core.data.KeyValueStore
+import com.discflightschool.core.detection.DetectionQualityReport
+import com.discflightschool.core.model.FlightSummary
+import com.discflightschool.core.model.FlightTrackPoint
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.ThrowTypes
+import com.discflightschool.core.posture.FormSuggestion
+import com.discflightschool.core.tracking.TrackerSeedPoint
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -132,6 +137,24 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
     /** Warnings raised while resolving the pro data, for the analysis screen. */
     var proDataWarnings by mutableStateOf<List<String>>(emptyList())
 
+    /** Tracked disc flight trajectory on the shared clip timeline. */
+    var flightPoints by mutableStateOf<List<FlightTrackPoint>>(emptyList())
+
+    /** Compact flight summary metrics for the active clip. */
+    var flightSummary by mutableStateOf<FlightSummary?>(null)
+
+    /** Flight coaching cues linked to Knowledge Base articles. */
+    var flightCues by mutableStateOf<List<FormSuggestion>>(emptyList())
+
+    /** Honest quality report for automatic flight tracking. */
+    var flightQuality by mutableStateOf<DetectionQualityReport?>(null)
+
+    /** User-tapped keyframe seeds for 1-tap spline touch-up. */
+    var flightTouchUpSeeds by mutableStateOf<List<TrackerSeedPoint>>(emptyList())
+
+    /** True when the active flight path was built from manual keyframe touch-up. */
+    var flightIsManualTouchUp by mutableStateOf(false)
+
     private var suppressPersist = false
 
     init {
@@ -141,6 +164,15 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
     /** Re-read any persisted clip draft from [store] (for async startup hooks). */
     fun reloadDraft() {
         restoreDraft()
+    }
+
+    fun clearFlightTracking() {
+        flightPoints = emptyList()
+        flightSummary = null
+        flightCues = emptyList()
+        flightQuality = null
+        flightTouchUpSeeds = emptyList()
+        flightIsManualTouchUp = false
     }
 
     fun startFormSession(
@@ -164,6 +196,7 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
             analysis = null
             proPhaseAngles = emptyMap()
             proDataWarnings = emptyList()
+            clearFlightTracking()
         }
     }
 
@@ -183,6 +216,7 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
             analysis = null
             proPhaseAngles = emptyMap()
             proDataWarnings = emptyList()
+            clearFlightTracking()
         }
     }
 

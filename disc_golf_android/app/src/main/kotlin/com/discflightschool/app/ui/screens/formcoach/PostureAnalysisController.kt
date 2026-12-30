@@ -7,6 +7,10 @@ import com.discflightschool.core.baseline.ProBaselineDatabase
 import com.discflightschool.core.data.BagRepository
 import com.discflightschool.core.data.FormHistoryRepository
 import com.discflightschool.core.data.ThrowSessionRepository
+import com.discflightschool.core.detection.DetectionQualityReport
+import com.discflightschool.core.detection.FlightMetricsAnalyzer
+import com.discflightschool.core.model.FlightSummary
+import com.discflightschool.core.model.FlightTrackPoint
 import com.discflightschool.core.model.FormFrame
 import com.discflightschool.core.model.FormSessionRecord
 import com.discflightschool.core.model.ThrowSessionDetail
@@ -133,6 +137,15 @@ class PostureAnalysisController(
         if (persistHistory) {
             val avgAngles = PostureMath.averageAngles(current.frames)
             val existingUnified = throwSessionRepository?.sessionById(current.id)
+            val existingDetail = if (workbench.flightPoints.isEmpty()) {
+                throwSessionRepository?.loadDetail(current.id)
+            } else {
+                null
+            }
+            val effectiveFlightPoints = workbench.flightPoints.ifEmpty {
+                existingDetail?.flightPoints ?: emptyList()
+            }
+            val effectiveFlightSummary = workbench.flightSummary ?: existingUnified?.flightSummary
             val existingDistance = existingUnified?.distanceFeet
                 ?: formHistoryRepository.sessions.value
                     .firstOrNull { it.id == current.id }
@@ -169,13 +182,14 @@ class PostureAnalysisController(
                     frameCount = current.frames.size,
                     avgAngles = avgAngles,
                     distanceFeet = existingDistance,
-                    flightSummary = existingUnified?.flightSummary,
+                    flightSummary = effectiveFlightSummary,
                     hasDetail = true,
                 ),
                 detail = ThrowSessionDetail(
                     id = current.id,
                     phaseFrameIndices = workbench.phaseFrameIndices.toMap(),
                     formFrames = current.frames,
+                    flightPoints = effectiveFlightPoints,
                 ),
             )
         }
@@ -194,6 +208,28 @@ class PostureAnalysisController(
         refreshDerived(persistHistory = true)
     }
 
+    /** Apply and persist tracked disc flight trajectory, metrics, and cues for the active throw. */
+    fun applyFlightTracking(
+        points: List<FlightTrackPoint>,
+        summary: FlightSummary,
+        cues: List<FormSuggestion>,
+        quality: DetectionQualityReport,
+        isManualTouchUp: Boolean,
+    ) {
+        workbench.flightPoints = points
+        workbench.flightSummary = summary.takeIf { points.isNotEmpty() }
+        workbench.flightCues = cues
+        workbench.flightQuality = quality
+        workbench.flightIsManualTouchUp = isManualTouchUp
+        persistFlightToSession()
+    }
+
+    /** Clear tracked flight trajectory from the workbench and persisted session. */
+    fun clearFlightTracking() {
+        workbench.clearFlightTracking()
+        persistFlightToSession()
+    }
+
     suspend fun selectPro(proPlayer: String?) {
         workbench.proPlayer = proPlayer
         refreshDerived(persistHistory = true)
@@ -201,6 +237,7 @@ class PostureAnalysisController(
 
     suspend fun selectThrowType(newThrowType: String) {
         workbench.setThrowTypeWithPhaseRemap(newThrowType)
+        recomputeFlightMetricsForSetup()
         refreshDerived(persistHistory = true)
     }
 
@@ -210,6 +247,75 @@ class PostureAnalysisController(
         val sessionId = workbench.analysis?.takeIf { !it.isFailed }?.id ?: return
         val snapshot = bagDiscId?.let { bagRepository?.discById(it)?.toSnapshot() }
         throwSessionRepository?.setDisc(sessionId, snapshot)
+        if (workbench.flightPoints.isNotEmpty()) {
+            recomputeFlightMetricsForSetup()
+            persistFlightToSession()
+        }
+    }
+
+    private fun recomputeFlightMetricsForSetup() {
+        val points = workbench.flightPoints
+        if (points.isEmpty()) return
+        val current = workbench.analysis
+        val releaseIdx = workbench.phaseFrameIndices["release"]
+        val releaseMs = if (current != null && releaseIdx != null && releaseIdx in current.frames.indices) {
+            workbench.analysisStartMs + current.frames[releaseIdx].timestampMs
+        } else {
+            null
+        }
+        val discSnapshot = workbench.selectedBagDiscId
+            ?.let { bagRepository?.discById(it)?.toSnapshot() }
+            ?: current?.let { throwSessionRepository?.sessionById(it.id)?.disc }
+        val recomputed = FlightMetricsAnalyzer.analyze(
+            points = points,
+            throwType = workbench.throwType,
+            isLeftHanded = workbench.isLeftHanded,
+            releaseTimestampMs = releaseMs,
+            disc = discSnapshot,
+        )
+        workbench.flightSummary = recomputed.summary
+        workbench.flightCues = recomputed.cues
+    }
+
+    private fun persistFlightToSession() {
+        val current = workbench.analysis?.takeIf { !it.isFailed } ?: return
+        val repo = throwSessionRepository ?: return
+        val existing = repo.sessionById(current.id)
+        val discSnapshot = workbench.selectedBagDiscId
+            ?.let { bagRepository?.discById(it)?.toSnapshot() }
+            ?: existing?.disc
+        val avgAngles = existing?.avgAngles ?: PostureMath.averageAngles(current.frames)
+        val summary = existing?.copy(
+            throwType = workbench.throwType,
+            isLeftHanded = workbench.isLeftHanded,
+            disc = discSnapshot,
+            flightSummary = workbench.flightSummary,
+            hasDetail = true,
+        ) ?: ThrowSessionSummary(
+            id = current.id,
+            date = current.date,
+            throwType = workbench.throwType,
+            isLeftHanded = workbench.isLeftHanded,
+            videoPath = current.videoPath,
+            trimStartMs = workbench.analysisStartMs,
+            trimEndMs = workbench.analysisEndMs,
+            disc = discSnapshot,
+            proPlayer = workbench.proPlayer,
+            formScore = _state.value.deviationScore,
+            frameCount = current.frames.size,
+            avgAngles = avgAngles,
+            flightSummary = workbench.flightSummary,
+            hasDetail = true,
+        )
+        repo.upsertSession(
+            summary = summary,
+            detail = ThrowSessionDetail(
+                id = current.id,
+                phaseFrameIndices = workbench.phaseFrameIndices.toMap(),
+                formFrames = current.frames,
+                flightPoints = workbench.flightPoints,
+            ),
+        )
     }
 
     fun startVerificationIfNeeded() {

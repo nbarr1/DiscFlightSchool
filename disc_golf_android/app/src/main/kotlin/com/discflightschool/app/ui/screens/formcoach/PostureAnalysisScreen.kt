@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,7 +29,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -37,9 +40,12 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PersonSearch
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
@@ -55,6 +61,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -66,9 +73,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -80,6 +89,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -93,10 +103,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.discflightschool.app.LocalAppContainer
+import com.discflightschool.app.detection.FlightTrackerEngine
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AngleWaveform
 import com.discflightschool.app.ui.components.AppTopBar
 import com.discflightschool.app.ui.components.EmptyState
+import com.discflightschool.app.ui.components.FlightTrackOverlay
 import com.discflightschool.app.ui.components.PhaseMarker
 import com.discflightschool.app.ui.components.SectionCard
 import com.discflightschool.app.ui.components.SkeletonCanvas
@@ -109,10 +121,18 @@ import com.discflightschool.app.video.VideoStage
 import com.discflightschool.app.video.rememberPlaybackState
 import com.discflightschool.app.video.rememberVideoPlayer
 import com.discflightschool.core.baseline.ProBaselineDatabase
+import com.discflightschool.core.detection.DetectionCancelledException
+import com.discflightschool.core.detection.DetectionQualityFlag
+import com.discflightschool.core.detection.DetectionQualityReport
+import com.discflightschool.core.geometry.Vec2
+import com.discflightschool.core.model.FlightSummary
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.ThrowTypes
 import com.discflightschool.core.posture.AutoPhaseDetector
 import com.discflightschool.core.posture.FormSuggestion
+import com.discflightschool.core.tracking.FrameIndexing
+import com.discflightschool.core.tracking.TrackerSeedPoint
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -182,6 +202,21 @@ fun PostureAnalysisScreen(
     var currentFrame by remember { mutableIntStateOf(0) }
     var proMenuExpanded by remember { mutableStateOf(false) }
     var discMenuExpanded by remember { mutableStateOf(false) }
+
+    var overlayMode by remember {
+        mutableStateOf(
+            if (workbench.flightPoints.isNotEmpty()) OverlayMode.BOTH else OverlayMode.FORM,
+        )
+    }
+    var showFullFlightTrail by remember { mutableStateOf(false) }
+    var isTrackingFlight by remember { mutableStateOf(false) }
+    var flightProgress by remember { mutableFloatStateOf(0f) }
+    var flightTrackingJob by remember { mutableStateOf<Job?>(null) }
+    var touchUpActive by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { flightTrackingJob?.cancel() }
+    }
 
     val player = rememberVideoPlayer(videoPath)
     val playback = rememberPlaybackState(player)
@@ -380,6 +415,69 @@ fun PostureAnalysisScreen(
         } else {
             ProBaselineDatabase.phaseNames(workbench.throwType)
         }
+        val currentUnified = remember(unifiedSessions, analysis.id) {
+            unifiedSessions.firstOrNull { it.id == analysis.id }
+        }
+        val currentDiscSnapshot = remember(currentUnified, workbench.selectedBagDiscId, allBagDiscs) {
+            currentUnified?.disc
+                ?: workbench.selectedBagDiscId?.let { id ->
+                    allBagDiscs.firstOrNull { it.id == id }?.toSnapshot()
+                }
+        }
+        val hasFlightTrack = workbench.flightPoints.size >= 2
+
+        fun launchAutomaticFlightTracking() {
+            flightTrackingJob?.cancel()
+            touchUpActive = false
+            isTrackingFlight = true
+            flightProgress = 0f
+            flightTrackingJob = scope.launch {
+                try {
+                    val releaseSeed = FlightTrackerEngine.extractReleaseSeed(
+                        frames = analysis.frames,
+                        phaseFrameIndices = workbench.phaseFrameIndices,
+                        isLeftHanded = workbench.isLeftHanded,
+                        analysisStartMs = startMs,
+                    )
+                    val endMs = playback.durationMs.takeIf { it > 0L }
+                    val output = container.flightTrackerEngine.trackFlight(
+                        videoPath = videoPath,
+                        throwType = workbench.throwType,
+                        isLeftHanded = workbench.isLeftHanded,
+                        releaseSeed = releaseSeed,
+                        startMs = releaseSeed?.timestampMs ?: startMs,
+                        endMs = endMs,
+                        disc = currentDiscSnapshot,
+                        onProgress = { flightProgress = it },
+                    )
+                    controller.applyFlightTracking(
+                        points = output.points,
+                        summary = output.summary,
+                        cues = output.cues,
+                        quality = output.quality,
+                        isManualTouchUp = false,
+                    )
+                    if (output.points.size >= 2) {
+                        overlayMode = OverlayMode.BOTH
+                        val releaseIdx = workbench.phaseFrameIndices["release"]
+                        if (releaseIdx != null) seekToFrame(releaseIdx)
+                        snackbarHostState.showSnackbar("Disc flight tracked (${output.points.size} points)")
+                    } else {
+                        snackbarHostState.showSnackbar(
+                            "Could not lock onto the disc automatically — use 1-tap keyframe touch-up.",
+                        )
+                    }
+                } catch (_: DetectionCancelledException) {
+                    // User cancelled; stay quiet.
+                } catch (_: Exception) {
+                    snackbarHostState.showSnackbar(
+                        "Flight tracking stopped early — try 1-tap keyframe touch-up.",
+                    )
+                } finally {
+                    isTrackingFlight = false
+                }
+            }
+        }
 
         Column(
             modifier = Modifier
@@ -400,7 +498,13 @@ fun PostureAnalysisScreen(
                     val frame = analysis.frames.getOrNull(currentFrame)
                     val withinAnalysis = analysis.frames.isNotEmpty() &&
                         playback.positionMs in startMs..endBoundMs
-                    if (showSkeleton && withinAnalysis && frame != null && frame.keyPoints.isNotEmpty()) {
+                    if (
+                        overlayMode != OverlayMode.FLIGHT &&
+                        showSkeleton &&
+                        withinAnalysis &&
+                        frame != null &&
+                        frame.keyPoints.isNotEmpty()
+                    ) {
                         SkeletonCanvas(
                             frame = frame,
                             isLeftHanded = workbench.isLeftHanded,
@@ -409,6 +513,118 @@ fun PostureAnalysisScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+
+                    if (
+                        (overlayMode != OverlayMode.FORM && workbench.flightPoints.isNotEmpty()) ||
+                        touchUpActive
+                    ) {
+                        val markers = if (touchUpActive) {
+                            workbench.flightTouchUpSeeds.map { Vec2(it.x, it.y) }
+                        } else {
+                            emptyList()
+                        }
+                        FlightTrackOverlay(
+                            points = workbench.flightPoints,
+                            currentPositionMs = playback.positionMs,
+                            showTrail = workbench.flightPoints.size >= 2 && overlayMode != OverlayMode.FORM,
+                            showCurrentDisc = workbench.flightPoints.isNotEmpty() && overlayMode != OverlayMode.FORM,
+                            showFullTrail = showFullFlightTrail || touchUpActive,
+                            keyframeMarkers = markers,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    if (touchUpActive) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(startMs) {
+                                    detectTapGestures { offset ->
+                                        if (size.width <= 0 || size.height <= 0) return@detectTapGestures
+                                        val nx = (offset.x / size.width.toFloat()).toDouble().coerceIn(0.0, 1.0)
+                                        val ny = (offset.y / size.height.toFloat()).toDouble().coerceIn(0.0, 1.0)
+                                        val fIdx = FrameIndexing.frameIndexAt(
+                                            positionMs = playback.positionMs,
+                                            trimStartMs = startMs,
+                                            fps = FlightTrackerEngine.DEFAULT_TRACK_FPS,
+                                        ).coerceAtLeast(0)
+                                        val updated = workbench.flightTouchUpSeeds
+                                            .filterNot { it.frameIndex == fIdx } +
+                                            TrackerSeedPoint(frameIndex = fIdx, x = nx, y = ny)
+                                        workbench.flightTouchUpSeeds = updated.sortedBy { it.frameIndex }
+                                    }
+                                },
+                        )
+                    }
+                }
+            }
+
+            if (touchUpActive) {
+                TouchUpControlBar(
+                    seedCount = workbench.flightTouchUpSeeds.size,
+                    onUndo = {
+                        if (workbench.flightTouchUpSeeds.isNotEmpty()) {
+                            workbench.flightTouchUpSeeds = workbench.flightTouchUpSeeds.dropLast(1)
+                        }
+                    },
+                    onBuild = {
+                        scope.launch {
+                            val releaseIdx = workbench.phaseFrameIndices["release"]
+                            val releaseMs = releaseIdx?.takeIf { it in analysis.frames.indices }
+                                ?.let { startMs + analysis.frames[it].timestampMs }
+                            val output = container.flightTrackerEngine.buildFromKeyframes(
+                                videoPath = videoPath,
+                                keyframes = workbench.flightTouchUpSeeds,
+                                trimStartMs = startMs,
+                                throwType = workbench.throwType,
+                                isLeftHanded = workbench.isLeftHanded,
+                                releaseTimestampMs = releaseMs,
+                                disc = currentDiscSnapshot,
+                            )
+                            controller.applyFlightTracking(
+                                points = output.points,
+                                summary = output.summary,
+                                cues = output.cues,
+                                quality = output.quality,
+                                isManualTouchUp = true,
+                            )
+                            touchUpActive = false
+                            overlayMode = OverlayMode.BOTH
+                            snackbarHostState.showSnackbar("Flight path updated from ${workbench.flightTouchUpSeeds.size} keyframes")
+                        }
+                    },
+                    onCancel = { touchUpActive = false },
+                )
+            }
+
+            if (hasFlightTrack && !touchUpActive) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.9f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                        OverlayMode.entries.forEachIndexed { idx, mode ->
+                            SegmentedButton(
+                                selected = overlayMode == mode,
+                                onClick = { overlayMode = mode },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = idx,
+                                    count = OverlayMode.entries.size,
+                                ),
+                            ) {
+                                Text(mode.label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    FilterChip(
+                        selected = showFullFlightTrail,
+                        onClick = { showFullFlightTrail = !showFullFlightTrail },
+                        label = { Text("Full arc", style = MaterialTheme.typography.labelSmall) },
+                    )
                 }
             }
 
@@ -477,6 +693,33 @@ fun PostureAnalysisScreen(
                     },
                 )
             }
+
+            FlightTrackingCard(
+                summary = workbench.flightSummary,
+                cues = workbench.flightCues,
+                quality = workbench.flightQuality,
+                isManualTouchUp = workbench.flightIsManualTouchUp,
+                isTracking = isTrackingFlight,
+                progress = flightProgress,
+                knownArticleIds = knownArticleIds,
+                onTrackFlight = { launchAutomaticFlightTracking() },
+                onCancelTracking = {
+                    flightTrackingJob?.cancel()
+                    isTrackingFlight = false
+                },
+                onStartTouchUp = {
+                    player.pause()
+                    val releaseIdx = workbench.phaseFrameIndices["release"]
+                    if (releaseIdx != null) seekToFrame(releaseIdx)
+                    touchUpActive = true
+                    overlayMode = OverlayMode.BOTH
+                },
+                onClearFlight = {
+                    controller.clearFlightTracking()
+                    overlayMode = OverlayMode.FORM
+                },
+                onOpenArticle = onOpenArticle,
+            )
 
             SectionCard(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -547,9 +790,6 @@ fun PostureAnalysisScreen(
                         }
                     }
 
-                    val currentUnified = remember(unifiedSessions, analysis.id) {
-                        unifiedSessions.firstOrNull { it.id == analysis.id }
-                    }
                     if (activeBagDiscs.isNotEmpty() || currentUnified?.disc != null) {
                         Spacer(Modifier.height(12.dp))
                         val selectedDiscLabel = currentUnified?.disc?.labelWithPlastic
@@ -1230,4 +1470,344 @@ private fun scoreLabel(score: Double): String = when {
     score >= 70 -> "Fair"
     score >= 60 -> "Needs work"
     else -> "Poor"
+}
+
+private enum class OverlayMode(val label: String) {
+    FORM("Form"),
+    FLIGHT("Flight"),
+    BOTH("Both"),
+}
+
+@Composable
+private fun TouchUpControlBar(
+    seedCount: Int,
+    onUndo: () -> Unit,
+    onBuild: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Default.TouchApp,
+                    contentDescription = null,
+                    tint = AppColors.Accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    "Tap the disc across 2–6 frames ($seedCount marked)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = seedCount > 0,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Undo")
+                }
+                Button(
+                    onClick = onBuild,
+                    enabled = seedCount >= 2,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Build path")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlightTrackingCard(
+    summary: FlightSummary?,
+    cues: List<FormSuggestion>,
+    quality: DetectionQualityReport?,
+    isManualTouchUp: Boolean,
+    isTracking: Boolean,
+    progress: Float,
+    knownArticleIds: Set<String>,
+    onTrackFlight: () -> Unit,
+    onCancelTracking: () -> Unit,
+    onStartTouchUp: () -> Unit,
+    onClearFlight: () -> Unit,
+    onOpenArticle: (String) -> Unit,
+) {
+    SectionCard(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        title = "Disc flight tracking",
+        accent = AppColors.Good,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (isTracking) {
+                Text(
+                    "Tracking disc flight on-device...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${(progress * 100f).toInt().coerceIn(0, 100)}% decoded",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onCancelTracking) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Cancel")
+                    }
+                }
+                return@Column
+            }
+
+            if (summary == null || summary.pointCount < 2) {
+                Text(
+                    "Trace the disc from your release hand to measure hang time, 2-D flight curve, and frame-relative launch trajectory — 100% offline.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = onTrackFlight,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Timeline, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Track disc flight")
+                }
+                OutlinedButton(
+                    onClick = onStartTouchUp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.TouchApp, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Tap keyframes manually")
+                }
+                return@Column
+            }
+
+            // Honest 3-tile metrics strip.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FlightMetricTile(
+                    label = "Flight curve",
+                    value = summary.flightCurve ?: "Too short",
+                    caption = if (isManualTouchUp) "Manual spline" else "Observed 2-D",
+                    modifier = Modifier.weight(1f),
+                )
+                val hangValue = summary.hangTimeSeconds?.let { sec ->
+                    val prefix = if (summary.hangTimeTruncated) "≥ " else ""
+                    "$prefix${Formatting.decimal(sec)}s"
+                } ?: "—"
+                FlightMetricTile(
+                    label = "Hang time",
+                    value = hangValue,
+                    caption = if (summary.hangTimeTruncated) "Left frame" else "${summary.pointCount} pts",
+                    modifier = Modifier.weight(1f),
+                )
+                val launchCaption = summary.apparentLaunchDeg?.let {
+                    "~${Formatting.decimal(it)}° frame-rel."
+                } ?: "Frame-relative"
+                FlightMetricTile(
+                    label = "Launch band",
+                    value = summary.apparentLaunchBand ?: "—",
+                    caption = launchCaption,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (quality != null && quality.isLow && !isManualTouchUp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            AppColors.Warning.copy(alpha = 0.14f),
+                            RoundedCornerShape(8.dp),
+                        )
+                        .border(
+                            1.dp,
+                            AppColors.Warning.copy(alpha = 0.4f),
+                            RoundedCornerShape(8.dp),
+                        )
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        Icons.Default.WarningAmber,
+                        contentDescription = null,
+                        tint = AppColors.Warning,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            qualityMessageFor(quality),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(
+                            onClick = onStartTouchUp,
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                        ) {
+                            Text("Refine with 1-tap keyframes")
+                        }
+                    }
+                }
+            }
+
+            if (cues.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    cues.forEach { cue ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                Icons.Default.Lightbulb,
+                                contentDescription = null,
+                                tint = AppColors.Good,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(cue.text, style = MaterialTheme.typography.bodySmall)
+                        }
+                        val articleId = cue.kbArticleId
+                        if (articleId != null && articleId in knownArticleIds) {
+                            TextButton(
+                                onClick = { onOpenArticle(articleId) },
+                                modifier = Modifier.padding(start = 12.dp),
+                            ) {
+                                Text(
+                                    if (articleId.startsWith("drill_")) "Practice drill" else "Learn more",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onTrackFlight,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Re-track", style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedButton(
+                    onClick = onStartTouchUp,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        Icons.Default.TouchApp,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Touch up", style = MaterialTheme.typography.labelMedium)
+                }
+                IconButton(onClick = onClearFlight) {
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = "Clear flight track",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlightMetricTile(
+    label: String,
+    value: String,
+    caption: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+private fun qualityMessageFor(report: DetectionQualityReport): String = when (report.primaryFlag) {
+    DetectionQualityFlag.TOO_FEW_DETECTIONS ->
+        "Only ${report.realDetections} clear disc sightings were found — bright sky or trees may have hidden the disc."
+    DetectionQualityFlag.LOW_COVERAGE ->
+        "The disc was only tracked across part of the clip (it may have left frame or blended into the background)."
+    DetectionQualityFlag.MOSTLY_INTERPOLATED ->
+        "More than half of the flight arc had to be bridged across occluded frames."
+    DetectionQualityFlag.WEAK_MATCHES ->
+        "Automatic lock confidence was low — double-check the arc against your video."
+    null ->
+        "Double-check the arc against your video."
 }

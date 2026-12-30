@@ -8,10 +8,12 @@ import com.discflightschool.app.data.KnowledgeBaseRepository
 import com.discflightschool.app.data.ProBaselineRepository
 import com.discflightschool.app.data.SharedPreferencesStore
 import com.discflightschool.app.data.VideoLibrary
+import com.discflightschool.app.detection.FlightTrackerEngine
 import com.discflightschool.app.pose.PostureAnalyzer
 import com.discflightschool.app.ui.WorkbenchState
 import com.discflightschool.app.ui.screens.roulette.RoundPlayState
 import com.discflightschool.app.video.FrameExtractor
+import com.discflightschool.app.video.SequentialFrameDecoder
 import com.discflightschool.core.data.AppPreferences
 import com.discflightschool.core.data.BagRepository
 import com.discflightschool.core.data.FormHistoryRepository
@@ -61,9 +63,11 @@ class AppContainer(context: Context) {
     val discCatalogRepository = DiscCatalogRepository(assets)
 
     val frameExtractor = FrameExtractor()
+    val sequentialFrameDecoder = SequentialFrameDecoder()
     val videoLibrary = VideoLibrary(appContext)
 
     val postureAnalyzer = PostureAnalyzer(frameExtractor)
+    val flightTrackerEngine = FlightTrackerEngine(sequentialFrameDecoder)
 
     /** The clip being worked on, shared across the screens of one flow. */
     val workbench = WorkbenchState(preferencesStore)

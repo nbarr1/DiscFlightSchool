@@ -8,7 +8,11 @@ import com.discflightschool.core.data.FormHistoryRepository
 import com.discflightschool.core.data.InMemoryKeyValueStore
 import com.discflightschool.core.data.InMemoryThrowDetailStore
 import com.discflightschool.core.data.ThrowSessionRepository
+import com.discflightschool.core.detection.DetectionQualityReport
+import com.discflightschool.core.detection.FlightCurves
+import com.discflightschool.core.detection.FlightMetricsAnalyzer
 import com.discflightschool.core.model.DiscCategories
+import com.discflightschool.core.model.FlightTrackPoint
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.FormFrame
 import com.discflightschool.core.model.ThrowTypes
@@ -397,6 +401,63 @@ class PostureAnalysisControllerTest {
         // Clearing disc removes the snapshot cleanly
         controller.selectDisc(null)
         assertNull(throwRepo.sessionById("unified-1")!!.disc)
+    }
+
+    @Test
+    fun `applyFlightTracking persists flightSummary and flightPoints and updates curve on throw-type toggle`() = runTest {
+        val store = InMemoryKeyValueStore()
+        val detailStore = InMemoryThrowDetailStore()
+        val history = FormHistoryRepository(store)
+        val throwRepo = ThrowSessionRepository(store, detailStore)
+        val bagRepo = BagRepository(store)
+        val workbench = WorkbenchState()
+        val db = syntheticDatabase()
+        val controller = PostureAnalysisController(
+            workbench = workbench,
+            formHistoryRepository = history,
+            throwSessionRepository = throwRepo,
+            bagRepository = bagRepo,
+            loadDatabase = { db },
+        )
+
+        workbench.throwType = ThrowTypes.BACKHAND
+        workbench.isLeftHanded = false
+        workbench.analysis = sampleAnalysis(id = "flight-1")
+        controller.refreshDerived(persistHistory = true)
+
+        // Right-drifting path: Turnover for RHBH, Hyzer Arc for RHFH
+        val points = listOf(
+            FlightTrackPoint(1_000L, 0.42, 0.68),
+            FlightTrackPoint(1_200L, 0.46, 0.56),
+            FlightTrackPoint(1_400L, 0.53, 0.48),
+            FlightTrackPoint(1_600L, 0.61, 0.48),
+            FlightTrackPoint(1_800L, 0.69, 0.56),
+            FlightTrackPoint(2_000L, 0.76, 0.68),
+        )
+        val analyzed = FlightMetricsAnalyzer.analyze(points, ThrowTypes.BACKHAND, isLeftHanded = false)
+        controller.applyFlightTracking(
+            points = points,
+            summary = analyzed.summary,
+            cues = analyzed.cues,
+            quality = DetectionQualityReport(6, 1.0, 0.0, 0.9, emptyList()),
+            isManualTouchUp = false,
+        )
+
+        val savedSummary = throwRepo.sessionById("flight-1")!!.flightSummary
+        assertNotNull(savedSummary)
+        assertEquals(FlightCurves.TURNOVER, savedSummary!!.flightCurve)
+        assertEquals(6, throwRepo.loadDetail("flight-1")!!.flightPoints.size)
+
+        // Toggling to Forehand reclassifies the same 2-D flight path to Hyzer Arc and persists it
+        controller.selectThrowType(ThrowTypes.FOREHAND)
+        assertEquals(FlightCurves.HYZER_ARC, throwRepo.sessionById("flight-1")!!.flightSummary!!.flightCurve)
+        assertEquals(6, throwRepo.loadDetail("flight-1")!!.flightPoints.size)
+
+        // Clearing flight tracking wipes workbench and persisted flight fields while keeping form frames
+        controller.clearFlightTracking()
+        assertNull(throwRepo.sessionById("flight-1")!!.flightSummary)
+        assertTrue(throwRepo.loadDetail("flight-1")!!.flightPoints.isEmpty())
+        assertEquals(10, throwRepo.loadDetail("flight-1")!!.formFrames.size)
     }
 
     private fun locateAsset(fileName: String): File {
