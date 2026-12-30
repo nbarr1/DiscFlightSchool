@@ -133,7 +133,8 @@ object AutoPhaseDetector {
         val dtMs = medianFrameStepMs(frames).coerceAtLeast(10L)
         fun framesForMs(ms: Long): Int = max(1, (ms.toDouble() / dtMs).roundToInt())
 
-        val wristSpeed = throwingArmSpeedPerSecond(frames, isLeftHanded)
+        val rawWristSpeed = throwingArmSpeedPerSecond(frames, isLeftHanded)
+        val wristSpeed = smoothZeroPadded(rawWristSpeed, radius = 1)
         val wristDistFromChest = throwingWristDistFromChest(frames, isLeftHanded)
         val elbowAngles = frames.map { it.angles["rightElbowAngle"] ?: Double.NaN }
         val elbowExtensionRate = positiveDerivativePerSecond(elbowAngles, frames)
@@ -141,12 +142,14 @@ object AutoPhaseDetector {
         val leadAnkleSpeed = leadAnkleSpeedPerSecond(frames, throwType, isLeftHanded)
         val leadAnkleY = leadAnkleY(frames, throwType, isLeftHanded)
 
-        // 1. Release: peak combined wrist whip + rapid elbow extension.
+        // 1. Release: peak sustained wrist whip emerging from a bent power pocket.
         val releaseScore = DoubleArray(frames.size)
         val maxWrist = wristSpeed.maxOrNull()?.takeIf { it > 1e-6 } ?: 1.0
         val maxElbowRate = elbowExtensionRate.maxOrNull()?.takeIf { it > 1e-6 } ?: 1.0
         val hasWristSignal = wristSpeed.any { it > 0.1 }
         val hasElbowSignal = elbowAngles.count { it.isFinite() } >= 3
+        val prePocketLookbackMin = framesForMs(50L)
+        val prePocketLookbackMax = framesForMs(500L)
 
         for (i in frames.indices) {
             val normWrist = if (hasWristSignal) wristSpeed[i] / maxWrist else 0.0
@@ -154,10 +157,21 @@ object AutoPhaseDetector {
             val elbowOpenBonus = elbowAngles[i].takeIf { it.isFinite() }
                 ?.let { ((it - 105.0) / 75.0).coerceIn(0.0, 1.0) }
                 ?: 0.0
-            releaseScore[i] = if (hasWristSignal) {
-                0.65 * normWrist + 0.20 * normElbowRate + 0.15 * elbowOpenBonus
+            // True release happens right after a bent power pocket, unlike a fast reach-back.
+            val lo = (i - prePocketLookbackMax).coerceAtLeast(0)
+            val hi = (i - prePocketLookbackMin).coerceAtLeast(0)
+            val minRecentElbow = if (hi >= lo && i > 0) {
+                (lo..hi).mapNotNull { idx -> elbowAngles[idx].takeIf { it.isFinite() } }.minOrNull()
             } else {
-                0.65 * normElbowRate + 0.35 * elbowOpenBonus
+                null
+            }
+            val prePocketBonus = minRecentElbow
+                ?.let { ((125.0 - it) / 50.0).coerceIn(0.0, 1.0) }
+                ?: 0.0
+            releaseScore[i] = if (hasWristSignal) {
+                0.55 * normWrist + 0.15 * normElbowRate + 0.10 * elbowOpenBonus + 0.20 * prePocketBonus
+            } else {
+                0.50 * normElbowRate + 0.25 * elbowOpenBonus + 0.25 * prePocketBonus
             }
         }
 
