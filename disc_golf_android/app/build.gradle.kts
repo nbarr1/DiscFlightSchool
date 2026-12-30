@@ -103,6 +103,10 @@ android {
         compose = true
     }
 
+    androidResources {
+        noCompress += "tflite"
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -149,6 +153,8 @@ dependencies {
     implementation(libs.androidx.media3.common)
 
     implementation(libs.mlkit.pose.detection.accurate)
+    implementation(libs.mlkit.segmentation.selfie)
+    implementation(libs.litert)
 
     implementation(libs.kotlinx.coroutines.android)
 

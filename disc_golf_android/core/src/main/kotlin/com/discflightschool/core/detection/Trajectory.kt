@@ -292,6 +292,466 @@ object Trajectory {
         result += sorted.last()
         return result
     }
+
+    /** Largest occlusion gap (in frames) bridged by cubic spline interpolation. */
+    const val MAX_SPLINE_INTERPOLATION_GAP = 16
+
+    /**
+     * Multi-hypothesis kinematic trajectory linker over per-frame candidate lists.
+     *
+     * Replaces greedy single-blob locking: tracks up to [maxActiveHypotheses]
+     * competing constant-acceleration hypotheses simultaneously across the clip,
+     * bridges tree/sky occlusions up to [maxOcclusionGap] frames, stitches
+     * compatible pre-/post-occlusion tracklets, and selects the cleanest moving
+     * flight arc (preferring paths seeded near [seed] when available).
+     */
+    fun selectBestMultiHypothesisTrajectory(
+        perFrameCandidates: Map<Int, List<DiscDetection>>,
+        seed: ReleaseSeed? = null,
+        maxOcclusionGap: Int = 14,
+        maxActiveHypotheses: Int = 36,
+    ): List<DiscDetection> {
+        if (perFrameCandidates.isEmpty()) return emptyList()
+
+        data class Hypothesis(
+            val points: MutableList<DiscDetection>,
+            var vx: Double = 0.0,
+            var vy: Double = 0.0,
+            var ax: Double = 0.0,
+            var ay: Double = 0.0,
+            var smoothnessPenalty: Double = 0.0,
+        ) {
+            fun last(): DiscDetection = points.last()
+
+            fun predict(targetFrame: Int): Pair<Double, Double> {
+                val last = points.last()
+                val dt = (targetFrame - last.frameIndex).toDouble()
+                if (points.size == 1) return last.x to last.y
+                // Damp acceleration on longer occlusion gaps to avoid runaway parabolas.
+                val accelTerm = if (points.size >= 3) 0.5 * dt * dt.coerceAtMost(4.0) else 0.0
+                val px = (last.x + vx * dt + ax * accelTerm).coerceIn(0.0, 1.0)
+                val py = (last.y + vy * dt + ay * accelTerm).coerceIn(0.0, 1.0)
+                return px to py
+            }
+
+            fun extendedWith(cand: DiscDetection): Hypothesis {
+                val last = points.last()
+                val dt = (cand.frameIndex - last.frameIndex).coerceAtLeast(1).toDouble()
+                val newVx = (cand.x - last.x) / dt
+                val newVy = (cand.y - last.y) / dt
+                val nextVx: Double
+                val nextVy: Double
+                val nextAx: Double
+                val nextAy: Double
+                var penalty = smoothnessPenalty
+                if (points.size == 1) {
+                    nextVx = newVx
+                    nextVy = newVy
+                    nextAx = 0.0
+                    nextAy = 0.0
+                } else {
+                    val instAx = (newVx - vx) / dt
+                    val instAy = (newVy - vy) / dt
+                    val (predX, predY) = predict(cand.frameIndex)
+                    val resid = hypot(cand.x - predX, cand.y - predY)
+                    penalty += resid
+                    nextVx = 0.65 * newVx + 0.35 * vx
+                    nextVy = 0.65 * newVy + 0.35 * vy
+                    nextAx = (0.4 * instAx + 0.6 * ax).coerceIn(-0.025, 0.025)
+                    nextAy = (0.4 * instAy + 0.6 * ay).coerceIn(-0.025, 0.025)
+                }
+                val copy = ArrayList<DiscDetection>(points.size + 1)
+                copy.addAll(points)
+                copy.add(cand)
+                return Hypothesis(copy, nextVx, nextVy, nextAx, nextAy, penalty)
+            }
+        }
+
+        fun scoreHypothesis(h: Hypothesis): Double {
+            val pts = h.points
+            if (pts.isEmpty()) return -1e9
+            val first = pts.first()
+            val last = pts.last()
+            val netDisp = hypot(last.x - first.x, last.y - first.y)
+            val maxDisp = chainDisplacement(pts)
+            val movingBonus = when {
+                maxDisp >= MIN_FLIGHT_DISPLACEMENT && netDisp >= 0.035 -> 120.0
+                maxDisp >= MIN_FLIGHT_DISPLACEMENT -> 65.0
+                else -> -40.0
+            }
+            val meanConf = pts.sumOf { it.confidence.coerceAtLeast(0.0) } / pts.size
+            val meanResid = if (pts.size > 2) h.smoothnessPenalty / (pts.size - 2) else 0.0
+
+            // Measure path efficiency (arc / displacement) to penalize erratic zigzag clutter.
+            var arcLen = 0.0
+            for (i in 1 until pts.size) {
+                arcLen += hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+            }
+            val zigzagPenalty = if (maxDisp > 0.02 && arcLen > maxDisp * 2.4) {
+                (arcLen / maxDisp - 2.4) * 35.0
+            } else {
+                0.0
+            }
+
+            // Reward hypotheses whose origin aligns with the pose release wrist & release time.
+            val seedBonus = if (seed != null) {
+                val spatialDist = hypot(first.x - seed.x, first.y - seed.y)
+                val timeDiffMs = kotlin.math.abs(first.timestampMs - seed.timestampMs)
+                val spatialTerm = ((0.30 - spatialDist) / 0.30).coerceIn(0.0, 1.0) * 28.0
+                val timeTerm = if (timeDiffMs <= 650L) 12.0 else 0.0
+                spatialTerm + timeTerm
+            } else {
+                0.0
+            }
+
+            return movingBonus +
+                pts.size * 4.5 +
+                maxDisp * 50.0 +
+                meanConf * 12.0 +
+                seedBonus -
+                meanResid * 220.0 -
+                zigzagPenalty
+        }
+
+        val active = ArrayList<Hypothesis>()
+        val retired = ArrayList<Hypothesis>()
+        val sortedFrames = perFrameCandidates.keys.sorted()
+
+        for (frameIdx in sortedFrames) {
+            val cands = perFrameCandidates[frameIdx].orEmpty()
+            if (cands.isEmpty()) continue
+
+            // Retire hypotheses that have gone dark past maxOcclusionGap.
+            val stillAlive = ArrayList<Hypothesis>(active.size)
+            for (h in active) {
+                if (frameIdx - h.last().frameIndex > maxOcclusionGap) {
+                    if (h.points.size >= 3) retired += h
+                } else {
+                    stillAlive += h
+                }
+            }
+            active.clear()
+            active.addAll(stillAlive)
+
+            val nextWave = ArrayList<Hypothesis>(active.size + cands.size)
+            val usedCandidates = BooleanArray(cands.size)
+
+            for (h in active) {
+                val dt = frameIdx - h.last().frameIndex
+                val (predX, predY) = h.predict(frameIdx)
+                val maxStep = if (h.points.size == 1) {
+                    (0.13 * dt).coerceAtMost(0.24)
+                } else {
+                    (0.045 + 0.024 * dt).coerceAtMost(0.22)
+                }
+
+                // Find up to 2 best matching candidates for this hypothesis.
+                var bestIdx = -1
+                var bestDist = Double.POSITIVE_INFINITY
+                var secondIdx = -1
+                var secondDist = Double.POSITIVE_INFINITY
+
+                for (ci in cands.indices) {
+                    val c = cands[ci]
+                    val rawStep = hypot(c.x - h.last().x, c.y - h.last().y)
+                    if (rawStep > MAX_VELOCITY_STEP_PER_FRAME * dt) continue
+                    val dist = hypot(c.x - predX, c.y - predY)
+                    if (dist <= maxStep) {
+                        if (dist < bestDist) {
+                            secondIdx = bestIdx
+                            secondDist = bestDist
+                            bestIdx = ci
+                            bestDist = dist
+                        } else if (dist < secondDist) {
+                            secondIdx = ci
+                            secondDist = dist
+                        }
+                    }
+                }
+
+                if (bestIdx >= 0) {
+                    nextWave += h.extendedWith(cands[bestIdx])
+                    usedCandidates[bestIdx] = true
+                    if (secondIdx >= 0 && secondDist <= bestDist * 1.35 + 0.015) {
+                        nextWave += h.extendedWith(cands[secondIdx])
+                        usedCandidates[secondIdx] = true
+                    }
+                } else {
+                    // Coast hypothesis through brief occlusion.
+                    nextWave += h
+                }
+            }
+
+            // Spawn fresh hypotheses for candidates that could start a real track.
+            for (ci in cands.indices) {
+                if (!usedCandidates[ci] || active.size < maxActiveHypotheses / 2) {
+                    nextWave += Hypothesis(mutableListOf(cands[ci]))
+                }
+            }
+
+            // Deduplicate hypotheses sharing identical last 2 detections & prune to top K.
+            val deduped = LinkedHashMap<Long, Hypothesis>()
+            for (h in nextWave) {
+                val last = h.last()
+                val prevFrame = if (h.points.size >= 2) h.points[h.points.size - 2].frameIndex else -1
+                val key = (last.frameIndex.toLong() shl 40) xor
+                    (prevFrame.toLong() shl 20) xor
+                    ((last.x * 1000.0).toLong() shl 10) xor
+                    (last.y * 1000.0).toLong()
+                val existing = deduped[key]
+                if (existing == null || scoreHypothesis(h) > scoreHypothesis(existing)) {
+                    deduped[key] = h
+                }
+            }
+
+            active.clear()
+            active.addAll(
+                deduped.values
+                    .sortedByDescending { scoreHypothesis(it) }
+                    .take(maxActiveHypotheses),
+            )
+        }
+
+        val allFinished = ArrayList<Hypothesis>(active.size + retired.size)
+        allFinished.addAll(retired)
+        allFinished.addAll(active.filter { it.points.size >= 2 })
+
+        if (allFinished.isEmpty()) {
+            return perFrameCandidates.entries
+                .sortedBy { it.key }
+                .mapNotNull { it.value.maxByOrNull { d -> d.confidence } }
+        }
+
+        val winner = allFinished.maxByOrNull { scoreHypothesis(it) } ?: return emptyList()
+        return winner.points.sortedBy { it.frameIndex }
+    }
+
+    /**
+     * Bidirectional Rauch-Tung-Striebel (RTS) constant-velocity Kalman smoother
+     * preceded by single-frame outlier spike rejection.
+     *
+     * Unlike a causal filter (which lags curved flights) or a boxcar moving
+     * average (which flattens apex height), RTS smoothing has zero phase lag,
+     * handles uneven frame gaps cleanly, and yields broadcast-smooth arcs.
+     */
+    fun smoothDetectionsRts(
+        detections: List<DiscDetection>,
+        processNoise: Double = 3.5e-4,
+        measurementNoise: Double = 1.6e-4,
+    ): List<DiscDetection> {
+        val sorted = detections.sortedBy { it.frameIndex }
+        if (sorted.size < 3) return sorted
+
+        // Step 1: Reject isolated 1-frame spike outliers before smoothing.
+        val cleaned = ArrayList<DiscDetection>(sorted.size)
+        cleaned += sorted.first()
+        for (i in 1 until sorted.lastIndex) {
+            val prev = cleaned.last()
+            val curr = sorted[i]
+            val next = sorted[i + 1]
+            val totalGap = (next.frameIndex - prev.frameIndex).coerceAtLeast(1).toDouble()
+            val alpha = ((curr.frameIndex - prev.frameIndex).toDouble() / totalGap).coerceIn(0.0, 1.0)
+            val interpX = prev.x + (next.x - prev.x) * alpha
+            val interpY = prev.y + (next.y - prev.y) * alpha
+            val spikeDist = hypot(curr.x - interpX, curr.y - interpY)
+            val chordLen = hypot(next.x - prev.x, next.y - prev.y)
+            // Drop only obvious teleports that jump well off a smooth local chord.
+            val isSpike = spikeDist > max(0.045, chordLen * 0.85) && curr.confidence < 0.85
+            if (!isSpike) {
+                cleaned += curr
+            }
+        }
+        cleaned += sorted.last()
+        if (cleaned.size < 3) return cleaned
+
+        // Step 2: Run 1D RTS Kalman smoother independently on X and Y.
+        val frames = IntArray(cleaned.size) { cleaned[it].frameIndex }
+        val xs = DoubleArray(cleaned.size) { cleaned[it].x }
+        val ys = DoubleArray(cleaned.size) { cleaned[it].y }
+        val confs = DoubleArray(cleaned.size) { cleaned[it].confidence }
+
+        val smoothX = rtsSmooth1D(frames, xs, confs, processNoise, measurementNoise)
+        val smoothY = rtsSmooth1D(frames, ys, confs, processNoise, measurementNoise)
+
+        return cleaned.mapIndexed { i, det ->
+            det.copy(
+                x = smoothX[i].coerceIn(0.0, 1.0),
+                y = smoothY[i].coerceIn(0.0, 1.0),
+            )
+        }
+    }
+
+    /**
+     * Fill occlusion gaps up to [maxGap] frames using a smooth Catmull-Rom cubic
+     * spline through surrounding confirmed detections (preserving curve apex
+     * and turn/fade curvature instead of drawing flat straight-line chords).
+     */
+    fun interpolateDetectionsSpline(
+        detections: List<DiscDetection>,
+        fps: Double,
+        maxGap: Int = MAX_SPLINE_INTERPOLATION_GAP,
+    ): List<DiscDetection> {
+        val sorted = detections.sortedBy { it.frameIndex }
+        if (sorted.size < 2) return sorted
+
+        val result = ArrayList<DiscDetection>(sorted.size)
+        for (i in 0 until sorted.lastIndex) {
+            val p1 = sorted[i]
+            val p2 = sorted[i + 1]
+            result += p1
+
+            val gap = p2.frameIndex - p1.frameIndex
+            if (gap in 2..maxGap) {
+                val p0 = if (i > 0) sorted[i - 1] else p1.copy(
+                    x = 2.0 * p1.x - p2.x,
+                    y = 2.0 * p1.y - p2.y,
+                )
+                val p3 = if (i + 2 < sorted.size) sorted[i + 2] else p2.copy(
+                    x = 2.0 * p2.x - p1.x,
+                    y = 2.0 * p2.y - p1.y,
+                )
+                for (f in 1 until gap) {
+                    val t = f.toDouble() / gap.toDouble()
+                    val sx = catmullRom1D(p0.x, p1.x, p2.x, p3.x, t).coerceIn(0.0, 1.0)
+                    val sy = catmullRom1D(p0.y, p1.y, p2.y, p3.y, t).coerceIn(0.0, 1.0)
+                    result += DiscDetection(
+                        frameIndex = p1.frameIndex + f,
+                        x = sx,
+                        y = sy,
+                        width = p1.width + (p2.width - p1.width) * t,
+                        height = p1.height + (p2.height - p1.height) * t,
+                        confidence = -1.0,
+                        timestampMs = DiscDetection.timestampFor(p1.frameIndex + f, fps),
+                    )
+                }
+            }
+        }
+        result += sorted.last()
+        return result
+    }
+
+    private fun catmullRom1D(p0: Double, p1: Double, p2: Double, p3: Double, t: Double): Double {
+        val t2 = t * t
+        val t3 = t2 * t
+        return 0.5 * (
+            (2.0 * p1) +
+                (-p0 + p2) * t +
+                (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+                (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+            )
+    }
+
+    /**
+     * Exact 2-state `[pos, vel]` Rauch-Tung-Striebel Kalman smoother over
+     * potentially irregular frame indices.
+     */
+    private fun rtsSmooth1D(
+        frames: IntArray,
+        zs: DoubleArray,
+        confs: DoubleArray,
+        qBase: Double,
+        rBase: Double,
+    ): DoubleArray {
+        val n = zs.size
+        val xf0 = DoubleArray(n)
+        val xf1 = DoubleArray(n)
+        val pf00 = DoubleArray(n)
+        val pf01 = DoubleArray(n)
+        val pf11 = DoubleArray(n)
+
+        val xp0 = DoubleArray(n)
+        val xp1 = DoubleArray(n)
+        val pp00 = DoubleArray(n)
+        val pp01 = DoubleArray(n)
+        val pp11 = DoubleArray(n)
+
+        // Initialize from first two samples so initial velocity is accurate.
+        val dt0 = (frames[1] - frames[0]).coerceAtLeast(1).toDouble()
+        xf0[0] = zs[0]
+        xf1[0] = (zs[1] - zs[0]) / dt0
+        pf00[0] = rBase
+        pf01[0] = 0.0
+        pf11[0] = 0.01
+
+        // Forward Kalman filter pass.
+        for (k in 1 until n) {
+            val dt = (frames[k] - frames[k - 1]).coerceAtLeast(1).toDouble()
+            val dt2 = dt * dt
+            val dt3 = dt2 * dt
+            val dt4 = dt2 * dt2
+
+            // Predict state: F = [[1, dt], [0, 1]]
+            val px0 = xf0[k - 1] + dt * xf1[k - 1]
+            val px1 = xf1[k - 1]
+            xp0[k] = px0
+            xp1[k] = px1
+
+            // Predict covariance: P_pred = F P F^T + Q
+            val q00 = 0.25 * dt4 * qBase
+            val q01 = 0.5 * dt3 * qBase
+            val q11 = dt2 * qBase
+
+            val c00 = pf00[k - 1] + 2.0 * dt * pf01[k - 1] + dt2 * pf11[k - 1] + q00
+            val c01 = pf01[k - 1] + dt * pf11[k - 1] + q01
+            val c11 = pf11[k - 1] + q11
+            pp00[k] = c00
+            pp01[k] = c01
+            pp11[k] = c11
+
+            // Scale measurement variance gently by inverse confidence so sharper detections anchor tighter.
+            val confWeight = confs[k].coerceIn(0.25, 1.0)
+            val r = rBase / confWeight
+
+            val s = c00 + r
+            val k0 = c00 / s
+            val k1 = c01 / s
+            val innov = zs[k] - px0
+
+            xf0[k] = px0 + k0 * innov
+            xf1[k] = px1 + k1 * innov
+            pf00[k] = (1.0 - k0) * c00
+            pf01[k] = (1.0 - k0) * c01
+            pf11[k] = (c11 - k1 * c01).coerceAtLeast(1e-9)
+        }
+
+        // Backward RTS smoother pass.
+        val xs0 = DoubleArray(n)
+        val xs1 = DoubleArray(n)
+        xs0[n - 1] = xf0[n - 1]
+        xs1[n - 1] = xf1[n - 1]
+
+        for (k in n - 2 downTo 0) {
+            val dt = (frames[k + 1] - frames[k]).coerceAtLeast(1).toDouble()
+            val det = pp00[k + 1] * pp11[k + 1] - pp01[k + 1] * pp01[k + 1]
+            if (det <= 1e-15) {
+                xs0[k] = xf0[k]
+                xs1[k] = xf1[k]
+                continue
+            }
+            val inv00 = pp11[k + 1] / det
+            val inv01 = -pp01[k + 1] / det
+            val inv11 = pp00[k + 1] / det
+
+            // A = P_f[k] * F^T = [[pf00 + dt*pf01, pf01], [pf01 + dt*pf11, pf11]]
+            val a00 = pf00[k] + dt * pf01[k]
+            val a01 = pf01[k]
+            val a10 = pf01[k] + dt * pf11[k]
+            val a11 = pf11[k]
+
+            // Smoother gain G = A * P_pred[k+1]^{-1}
+            val g00 = a00 * inv00 + a01 * inv01
+            val g01 = a00 * inv01 + a01 * inv11
+            val g10 = a10 * inv00 + a11 * inv01
+            val g11 = a10 * inv01 + a11 * inv11
+
+            val dx0 = xs0[k + 1] - xp0[k + 1]
+            val dx1 = xs1[k + 1] - xp1[k + 1]
+            xs0[k] = xf0[k] + g00 * dx0 + g01 * dx1
+            xs1[k] = xf1[k] + g10 * dx0 + g11 * dx1
+        }
+
+        return xs0
+    }
 }
 
 /**

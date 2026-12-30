@@ -1,16 +1,13 @@
 package com.discflightschool.core.detection
 
-import com.discflightschool.core.tracking.OcSortSettings
-import com.discflightschool.core.tracking.OcSortTracker
-import com.discflightschool.core.tracking.PixelBox
-import com.discflightschool.core.tracking.TrackerDetection
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
- * Downscaled packed RGB24 video frame on the clip's shared timestamp timeline.
+ * Packed RGB24 video frame on the clip's shared timestamp timeline.
  *
  * Kept lightweight and framework-free inside `:core` so the detection and
  * tracking pipeline can be tested deterministically on the JVM.
@@ -55,12 +52,13 @@ data class ReleaseSeed(
 )
 
 /**
- * Pluggable per-frame disc candidate detector.
+ * Pluggable per-frame (or multi-frame temporal) disc candidate detector.
  *
- * Milestone M3 ships [TripodMotionDiscDetector] as the zero-weight default
- * backend (0 MB model overhead, 100% offline). A future small quantized
- * YOLO11n LiteRT model can implement this same interface without modifying
- * the tracker pipeline or UI.
+ * Supports both causal 1-frame detectors and 1-frame-lag 3-frame temporal
+ * detectors (such as [TripodMotionDiscDetector] and Android's
+ * `WasbLiteDiscDetector`): returned [DiscDetection]s carry their true
+ * `frameIndex` and `timestampMs`, and [flush] emits any buffered final frame
+ * once decoding completes.
  */
 interface DiscDetectorBackend {
     val name: String
@@ -69,307 +67,360 @@ interface DiscDetectorBackend {
     fun reset(seed: ReleaseSeed? = null)
 
     fun detectFrame(frame: RgbFrame, frameIndex: Int): List<DiscDetection>
+
+    /** Emit any pending detections buffered by a multi-frame temporal window. */
+    fun flush(): List<DiscDetection> = emptyList()
 }
 
 /**
- * Release-seeded, zero-weight on-device disc detector optimized for static
- * tripod field-work footage (the 3/4 rear-oblique setup standardized in
- * `PRODUCT.md`).
+ * Camera-stabilized, 3-frame temporal-intersection disc candidate detector
+ * (0 MB model overhead, 100% offline).
  *
- * Pipeline per frame:
- * 1. Maintain a slow EMA background image outside the active disc ROI so sky
- *    exposure shifts adapt without absorbing the moving disc.
- * 2. Extract compact moving foreground blobs inside a velocity-predicted ROI
- *    seeded from the pose release wrist (excluding large thrower follow-through
- *    blobs near the tee).
- * 3. Score candidates by foreground contrast, compactness, velocity continuity,
- *    and RGB appearance consistency with the locked disc patch.
+ * Why 3-frame symmetric intersection (`min(|I_t - I_{t-1}|, |I_t - I_{t+1}|)`)
+ * beats legacy single-frame EMA background subtraction on outdoor footage:
+ * 1. A flying disc occupies `(x, y)` in frame `t` and is absent in *both* `t-1`
+ *    and `t+1`, producing a strong symmetric peak—even as a thin edge-on streak.
+ * 2. Slow phone auto-exposure/white-balance drift, static shadows, and
+ *    one-way background shifts cancel out, enabling a far lower threshold
+ *    ([DEFAULT_DIFF_THRESHOLD] = 22) that picks up faint sky discs.
+ * 3. Per-frame [CameraMotionEstimator] shifts align `t-1` and `t+1` onto `t`
+ *    before differencing, neutralizing tripod wind shake and gentle pans.
+ * 4. Emits all top-[MAX_CANDIDATES_PER_FRAME] compact blobs *without* greedy
+ *    frame-1 color locking, letting [FlightTrackingPipeline]'s multi-hypothesis
+ *    kinematic linker select the true flight arc globally.
  */
 class TripodMotionDiscDetector(
     private val diffThreshold: Int = DEFAULT_DIFF_THRESHOLD,
     override val confidenceFloor: Double = DEFAULT_CONFIDENCE_FLOOR,
 ) : DiscDetectorBackend {
 
-    override val name: String = "TripodMotion"
+    override val name: String = "TemporalMotionV2"
 
+    private data class BufferedFrame(
+        val frame: RgbFrame,
+        val frameIndex: Int,
+        val motionFromPrev: CameraMotionFrame,
+    )
+
+    private val cameraEstimator = CameraMotionEstimator()
     private var seed: ReleaseSeed? = null
-    private var bgRgb: FloatArray? = null
-    private var bgWidth: Int = 0
-    private var bgHeight: Int = 0
 
-    // Running target state for ROI prediction and color consistency.
-    private var lastX: Double? = null
-    private var lastY: Double? = null
-    private var velX: Double = 0.0
-    private var velY: Double = 0.0
-    private var lastFrameIndex: Int = -1
-    private var missedFrames: Int = 0
-    private var hasColorLock: Boolean = false
-    private var targetR: Double = 0.0
-    private var targetG: Double = 0.0
-    private var targetB: Double = 0.0
+    private var prevBuf: BufferedFrame? = null
+    private var midBuf: BufferedFrame? = null
+    private var bgRgb: FloatArray? = null
+    private var bgW: Int = 0
+    private var bgH: Int = 0
 
     // Reusable scratch buffers to keep per-frame allocations near zero.
     private var fgMask: ByteArray = ByteArray(0)
+    private var edgeMotionMask: ByteArray = ByteArray(0)
+    private var diffStrength: ShortArray = ShortArray(0)
     private var visited: ByteArray = ByteArray(0)
     private var bfsQueue: IntArray = IntArray(0)
 
     override fun reset(seed: ReleaseSeed?) {
         this.seed = seed
+        cameraEstimator.reset()
+        prevBuf = null
+        midBuf = null
         bgRgb = null
-        bgWidth = 0
-        bgHeight = 0
-        lastX = null
-        lastY = null
-        velX = 0.0
-        velY = 0.0
-        lastFrameIndex = -1
-        missedFrames = 0
-        hasColorLock = false
-        targetR = 0.0
-        targetG = 0.0
-        targetB = 0.0
+        bgW = 0
+        bgH = 0
     }
 
     override fun detectFrame(frame: RgbFrame, frameIndex: Int): List<DiscDetection> {
-        val w = frame.width
-        val h = frame.height
-        val pixelCount = w * h
-        val rgb = frame.rgb
+        val motion = cameraEstimator.estimate(
+            frame = frame,
+            frameIndex = frameIndex,
+            excludeBox = seed?.throwerExcludeBox,
+        )
+        val currBuf = BufferedFrame(frame, frameIndex, motion)
 
-        if (bgRgb == null || bgWidth != w || bgHeight != h) {
-            bgWidth = w
-            bgHeight = h
-            bgRgb = FloatArray(pixelCount * 3) { i -> (rgb[i].toInt() and 0xFF).toFloat() }
-            if (fgMask.size < pixelCount) fgMask = ByteArray(pixelCount)
-            if (visited.size < pixelCount) visited = ByteArray(pixelCount)
-            if (bfsQueue.size < pixelCount) bfsQueue = IntArray(pixelCount)
+        if (bgRgb == null || bgW != frame.width || bgH != frame.height) {
+            bgW = frame.width
+            bgH = frame.height
+            bgRgb = FloatArray(frame.width * frame.height * 3) { i ->
+                (frame.rgb[i].toInt() and 0xFF).toFloat()
+            }
+        }
+
+        val prev = prevBuf
+        val mid = midBuf
+
+        if (prev == null) {
+            prevBuf = currBuf
+            return emptyList()
+        }
+        if (mid == null) {
+            midBuf = currBuf
             return emptyList()
         }
 
-        val bg = bgRgb!!
-        val roi = computeSearchRoi(frame.timestampMs, frameIndex)
-        val xMin = (roi.x1 * w).toInt().coerceIn(0, w - 1)
-        val yMin = (roi.y1 * h).toInt().coerceIn(0, h - 1)
-        val xMax = (roi.x2 * w).toInt().coerceIn(xMin, w - 1)
-        val yMax = (roi.y2 * h).toInt().coerceIn(yMin, h - 1)
+        val detections = if (
+            prev.frame.width == mid.frame.width &&
+            prev.frame.height == mid.frame.height &&
+            currBuf.frame.width == mid.frame.width &&
+            currBuf.frame.height == mid.frame.height
+        ) {
+            detectTriplet(prev, mid, currBuf)
+        } else {
+            emptyList()
+        }
 
-        // Build foreground mask inside ROI and gently adapt background outside the active target.
+        prevBuf = mid
+        midBuf = currBuf
+        return detections
+    }
+
+    override fun flush(): List<DiscDetection> {
+        val prev = prevBuf ?: return emptyList()
+        val last = midBuf ?: return emptyList()
+        if (prev.frame.width != last.frame.width || prev.frame.height != last.frame.height) {
+            return emptyList()
+        }
+        // 2-frame fallback for the final buffered frame so short clips keep their landing point.
+        val result = detectPair(prev, last)
+        prevBuf = null
+        midBuf = null
+        return result
+    }
+
+    private fun ensureScratch(pixelCount: Int) {
+        if (fgMask.size < pixelCount) fgMask = ByteArray(pixelCount)
+        if (edgeMotionMask.size < pixelCount) edgeMotionMask = ByteArray(pixelCount)
+        if (diffStrength.size < pixelCount) diffStrength = ShortArray(pixelCount)
+        if (visited.size < pixelCount) visited = ByteArray(pixelCount)
+        if (bfsQueue.size < pixelCount) bfsQueue = IntArray(pixelCount)
+    }
+
+    /**
+     * Estimate global exposure/brightness shift between `mid` and `bg` by
+     * sampling a coarse grid so phone auto-exposure drift cancels out.
+     */
+    private fun estimateExposureOffset(midRgb: ByteArray, bg: FloatArray, w: Int, h: Int): Int {
+        var sum = 0L
+        var count = 0
+        val stepX = max(1, w / 16)
+        val stepY = max(1, h / 12)
+        var y = stepY
+        while (y < h - stepY) {
+            val row = y * w
+            var x = stepX
+            while (x < w - stepX) {
+                val c = (row + x) * 3
+                val mr = midRgb[c].toInt() and 0xFF
+                val mg = midRgb[c + 1].toInt() and 0xFF
+                val mb = midRgb[c + 2].toInt() and 0xFF
+                val dr = mr - bg[c].toInt()
+                val dg = mg - bg[c + 1].toInt()
+                val db = mb - bg[c + 2].toInt()
+                val avg = (dr + dg + db) / 3
+                if (abs(avg) < 35) {
+                    sum += avg
+                    count++
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        return if (count >= 12) (sum / count).toInt() else 0
+    }
+
+    private fun detectTriplet(
+        prev: BufferedFrame,
+        mid: BufferedFrame,
+        next: BufferedFrame,
+    ): List<DiscDetection> {
+        val w = mid.frame.width
+        val h = mid.frame.height
+        val pixelCount = w * h
+        ensureScratch(pixelCount)
         fgMask.fill(0)
-        val diffThresholdL1 = diffThreshold * 2
-        val maxChanThreshold = diffThreshold
+        edgeMotionMask.fill(0)
 
-        for (y in 0 until h) {
-            val inRoiY = y in yMin..yMax
-            val rowOffset = y * w
-            for (x in 0 until w) {
-                val pIdx = rowOffset + x
+        val prevRgb = prev.frame.rgb
+        val midRgb = mid.frame.rgb
+        val nextRgb = next.frame.rgb
+        val bg = bgRgb
+
+        // Align prev and next onto mid's coordinate system using estimated background shifts.
+        val dxPrev = (mid.motionFromPrev.dx * w).roundToInt()
+        val dyPrev = (mid.motionFromPrev.dy * h).roundToInt()
+        val dxNext = (next.motionFromPrev.dx * w).roundToInt()
+        val dyNext = (next.motionFromPrev.dy * h).roundToInt()
+        val cumBgDx = (mid.motionFromPrev.cumulativeDx * w).roundToInt()
+        val cumBgDy = (mid.motionFromPrev.cumulativeDy * h).roundToInt()
+        val useBg = bg != null && abs(cumBgDx) <= 3 && abs(cumBgDy) <= 3
+        val expOffset = if (useBg) estimateExposureOffset(midRgb, bg!!, w, h) else 0
+
+        val marginX = max(max(abs(dxPrev), abs(dxNext)), if (useBg) abs(cumBgDx) else 0) + 1
+        val marginY = max(max(abs(dyPrev), abs(dyNext)), if (useBg) abs(cumBgDy) else 0) + 1
+        val xStart = marginX.coerceIn(0, w - 1)
+        val xEnd = (w - 1 - marginX).coerceAtLeast(xStart)
+        val yStart = marginY.coerceIn(0, h - 1)
+        val yEnd = (h - 1 - marginY).coerceAtLeast(yStart)
+
+        val l1Thresh = diffThreshold * 2
+        val maxChThresh = diffThreshold
+        val bgChThresh = max(diffThreshold + 12, 34)
+        val bgL1Thresh = bgChThresh * 2
+        val edgeMotionThresh = max(14, diffThreshold - 6)
+
+        for (y in yStart..yEnd) {
+            val rowOff = y * w
+            val py = (y - dyPrev) * w
+            val ny = (y + dyNext) * w
+            val bgy = (y - cumBgDy) * w
+            for (x in xStart..xEnd) {
+                val pIdx = rowOff + x
                 val cIdx = pIdx * 3
-                val r = rgb[cIdx].toInt() and 0xFF
-                val g = rgb[cIdx + 1].toInt() and 0xFF
-                val b = rgb[cIdx + 2].toInt() and 0xFF
+                val mr = midRgb[cIdx].toInt() and 0xFF
+                val mg = midRgb[cIdx + 1].toInt() and 0xFF
+                val mb = midRgb[cIdx + 2].toInt() and 0xFF
 
-                val dr = abs(r - bg[cIdx].toInt())
-                val dg = abs(g - bg[cIdx + 1].toInt())
-                val db = abs(b - bg[cIdx + 2].toInt())
-                val l1 = dr + dg + db
-                val maxCh = max(dr, max(dg, db))
+                val pPrevIdx = (py + (x - dxPrev)) * 3
+                val dpr = abs(mr - (prevRgb[pPrevIdx].toInt() and 0xFF))
+                val dpg = abs(mg - (prevRgb[pPrevIdx + 1].toInt() and 0xFF))
+                val dpb = abs(mb - (prevRgb[pPrevIdx + 2].toInt() and 0xFF))
+                val prevL1 = dpr + dpg + dpb
+                val prevMax = max(dpr, max(dpg, dpb))
 
-                val isFg = l1 >= diffThresholdL1 || maxCh >= maxChanThreshold
-                if (inRoiY && x in xMin..xMax && isFg) {
+                val pNextIdx = (ny + (x + dxNext)) * 3
+                val dnr = abs(mr - (nextRgb[pNextIdx].toInt() and 0xFF))
+                val dng = abs(mg - (nextRgb[pNextIdx + 1].toInt() and 0xFF))
+                val dnb = abs(mb - (nextRgb[pNextIdx + 2].toInt() and 0xFF))
+                val nextL1 = dnr + dng + dnb
+                val nextMax = max(dnr, max(dng, dnb))
+
+                val symL1 = min(prevL1, nextL1)
+                val symMax = min(prevMax, nextMax)
+                val maxEdge = max(prevMax, nextMax)
+                if (maxEdge >= edgeMotionThresh) {
+                    edgeMotionMask[pIdx] = 1
+                }
+
+                val fastHit = symL1 >= l1Thresh || symMax >= maxChThresh
+                var bgHit = false
+                var bgL1 = 0
+                if (useBg) {
+                    val bIdx = (bgy + (x - cumBgDx)) * 3
+                    val dbr = abs(mr - (bg!![bIdx].toInt() + expOffset))
+                    val dbg = abs(mg - (bg[bIdx + 1].toInt() + expOffset))
+                    val dbb = abs(mb - (bg[bIdx + 2].toInt() + expOffset))
+                    bgL1 = dbr + dbg + dbb
+                    val bgMax = max(dbr, max(dbg, dbb))
+                    bgHit = bgL1 >= bgL1Thresh || bgMax >= bgChThresh
+                    if (!fastHit && !bgHit && maxEdge < edgeMotionThresh) {
+                        // Gently adapt clean static background pixels only.
+                        bg[bIdx] += BG_ALPHA * (mr - bg[bIdx])
+                        bg[bIdx + 1] += BG_ALPHA * (mg - bg[bIdx + 1])
+                        bg[bIdx + 2] += BG_ALPHA * (mb - bg[bIdx + 2])
+                    }
+                }
+
+                if (fastHit || bgHit) {
                     fgMask[pIdx] = 1
-                } else if (!isFg) {
-                    // Slow EMA adaptation on background pixels only.
-                    bg[cIdx] += BG_ALPHA * (r - bg[cIdx])
-                    bg[cIdx + 1] += BG_ALPHA * (g - bg[cIdx + 1])
-                    bg[cIdx + 2] += BG_ALPHA * (b - bg[cIdx + 2])
+                    val strength = if (fastHit) max(symL1, bgL1) else bgL1
+                    diffStrength[pIdx] = strength.coerceAtMost(Short.MAX_VALUE.toInt()).toShort()
                 }
             }
         }
 
-        val blobs = extractBlobs(
-            rgb = rgb,
-            bg = bg,
+        return extractAndScoreBlobs(
+            rgb = midRgb,
             w = w,
             h = h,
-            xMin = xMin,
-            yMin = yMin,
-            xMax = xMax,
-            yMax = yMax,
+            xMin = xStart,
+            yMin = yStart,
+            xMax = xEnd,
+            yMax = yEnd,
+            frameIndex = mid.frameIndex,
+            timestampMs = mid.frame.timestampMs,
         )
+    }
 
-        if (blobs.isEmpty()) {
-            missedFrames++
-            return emptyList()
-        }
+    private fun detectPair(
+        prev: BufferedFrame,
+        last: BufferedFrame,
+    ): List<DiscDetection> {
+        val w = last.frame.width
+        val h = last.frame.height
+        val pixelCount = w * h
+        ensureScratch(pixelCount)
+        fgMask.fill(0)
+        edgeMotionMask.fill(0)
 
-        val predX = predictedX(frameIndex)
-        val predY = predictedY(frameIndex)
-        val currentSeed = seed
+        val prevRgb = prev.frame.rgb
+        val lastRgb = last.frame.rgb
+        val dxPrev = (last.motionFromPrev.dx * w).roundToInt()
+        val dyPrev = (last.motionFromPrev.dy * h).roundToInt()
 
-        val scored = ArrayList<ScoredBlob>(blobs.size)
-        for (blob in blobs) {
-            // Suppress blobs sitting inside the thrower's follow-through box once
-            // the disc has separated or if the blob is larger than a typical disc.
-            val insideThrower = currentSeed?.throwerExcludeBox?.contains(blob.cx, blob.cy) == true
-            if (insideThrower && (lastX != null || blob.areaFraction > 0.0045)) {
-                continue
-            }
+        val marginX = abs(dxPrev) + 1
+        val marginY = abs(dyPrev) + 1
+        val xStart = marginX.coerceIn(0, w - 1)
+        val xEnd = (w - 1 - marginX).coerceAtLeast(xStart)
+        val yStart = marginY.coerceIn(0, h - 1)
+        val yEnd = (h - 1 - marginY).coerceAtLeast(yStart)
 
-            // Contrast strength (0..1)
-            val contrastScore = (blob.meanDiff / 160.0).coerceIn(0.0, 1.0)
-            // Compactness (filled blobs score higher than wispy foliage noise)
-            val compactnessScore = blob.fillRatio.coerceIn(0.0, 1.0)
+        val pairThresh = (diffThreshold * 1.25).roundToInt()
+        val l1Thresh = pairThresh * 2
 
-            // Spatial continuity to velocity prediction or release seed
-            val distScore = if (predX != null && predY != null) {
-                val dist = hypot(blob.cx - predX, blob.cy - predY)
-                val expectedSpread = if (lastX != null) {
-                    0.12 + 0.035 * min(missedFrames, 6)
-                } else {
-                    0.22
+        for (y in yStart..yEnd) {
+            val rowOff = y * w
+            val py = (y - dyPrev) * w
+            for (x in xStart..xEnd) {
+                val pIdx = rowOff + x
+                val cIdx = pIdx * 3
+                val mr = lastRgb[cIdx].toInt() and 0xFF
+                val mg = lastRgb[cIdx + 1].toInt() and 0xFF
+                val mb = lastRgb[cIdx + 2].toInt() and 0xFF
+
+                val pPrevIdx = (py + (x - dxPrev)) * 3
+                val dpr = abs(mr - (prevRgb[pPrevIdx].toInt() and 0xFF))
+                val dpg = abs(mg - (prevRgb[pPrevIdx + 1].toInt() and 0xFF))
+                val dpb = abs(mb - (prevRgb[pPrevIdx + 2].toInt() and 0xFF))
+                val prevL1 = dpr + dpg + dpb
+                val prevMax = max(dpr, max(dpg, dpb))
+                if (prevL1 >= l1Thresh || prevMax >= pairThresh) {
+                    fgMask[pIdx] = 1
+                    edgeMotionMask[pIdx] = 1
+                    diffStrength[pIdx] = prevL1.coerceAtMost(Short.MAX_VALUE.toInt()).toShort()
                 }
-                (1.0 - dist / expectedSpread).coerceIn(0.0, 1.0)
-            } else {
-                0.65
-            }
-
-            // Color similarity to locked disc appearance
-            val colorScore = if (hasColorLock) {
-                val cDist = (abs(blob.meanR - targetR) + abs(blob.meanG - targetG) + abs(blob.meanB - targetB)) / 3.0
-                (1.0 - cDist / 110.0).coerceIn(0.0, 1.0)
-            } else {
-                0.65
-            }
-
-            // Small-disc size prior (penalize very large blobs near the upper cutoff)
-            val sizeScore = if (blob.areaFraction <= 0.005) {
-                1.0
-            } else {
-                (1.0 - (blob.areaFraction - 0.005) / 0.012).coerceIn(0.25, 1.0)
-            }
-
-            val confidence = (
-                contrastScore * 0.28 +
-                    compactnessScore * 0.14 +
-                    distScore * 0.34 +
-                    colorScore * 0.16 +
-                    sizeScore * 0.08
-                ).coerceIn(0.0, 0.98)
-
-            if (confidence >= confidenceFloor) {
-                scored += ScoredBlob(blob, confidence)
             }
         }
 
-        if (scored.isEmpty()) {
-            missedFrames++
-            return emptyList()
-        }
-
-        scored.sortByDescending { it.confidence }
-        val top = scored.first()
-
-        // Update running velocity and color lock from the best candidate.
-        val prevX = lastX
-        val prevY = lastY
-        if (prevX != null && prevY != null && lastFrameIndex >= 0 && frameIndex > lastFrameIndex) {
-            val dt = (frameIndex - lastFrameIndex).toDouble()
-            val instVx = (top.blob.cx - prevX) / dt
-            val instVy = (top.blob.cy - prevY) / dt
-            if (hypot(instVx, instVy) <= MAX_VELOCITY_PER_FRAME) {
-                velX = velX * 0.45 + instVx * 0.55
-                velY = velY * 0.45 + instVy * 0.55
-            }
-        }
-        lastX = top.blob.cx
-        lastY = top.blob.cy
-        lastFrameIndex = frameIndex
-        missedFrames = 0
-
-        if (!hasColorLock) {
-            targetR = top.blob.meanR
-            targetG = top.blob.meanG
-            targetB = top.blob.meanB
-            hasColorLock = true
-        } else {
-            targetR = targetR * 0.75 + top.blob.meanR * 0.25
-            targetG = targetG * 0.75 + top.blob.meanG * 0.25
-            targetB = targetB * 0.75 + top.blob.meanB * 0.25
-        }
-
-        return scored.take(MAX_CANDIDATES_PER_FRAME).map { item ->
-            DiscDetection(
-                frameIndex = frameIndex,
-                x = item.blob.cx,
-                y = item.blob.cy,
-                width = item.blob.normWidth,
-                height = item.blob.normHeight,
-                confidence = item.confidence,
-                timestampMs = frame.timestampMs,
-            )
-        }
+        return extractAndScoreBlobs(
+            rgb = lastRgb,
+            w = w,
+            h = h,
+            xMin = xStart,
+            yMin = yStart,
+            xMax = xEnd,
+            yMax = yEnd,
+            frameIndex = last.frameIndex,
+            timestampMs = last.frame.timestampMs,
+        )
     }
 
-    private fun computeSearchRoi(timestampMs: Long, frameIndex: Int): NormalizedBox {
-        val px = predictedX(frameIndex)
-        val py = predictedY(frameIndex)
-        if (px != null && py != null) {
-            if (lastX != null && missedFrames < 4) {
-                val r = (0.15 + 0.045 * missedFrames).coerceAtMost(0.45)
-                return NormalizedBox(
-                    x1 = (px - r).coerceIn(0.0, 1.0),
-                    y1 = (py - r).coerceIn(0.0, 1.0),
-                    x2 = (px + r).coerceIn(0.0, 1.0),
-                    y2 = (py + r).coerceIn(0.0, 1.0),
-                )
-            }
-            // Before initial lock, expand around release wrist over the first 400 ms.
-            val currentSeed = seed
-            if (currentSeed != null && abs(timestampMs - currentSeed.timestampMs) <= 450L) {
-                val r = (0.22 + 0.03 * missedFrames).coerceAtMost(0.55)
-                return NormalizedBox(
-                    x1 = (px - r).coerceIn(0.0, 1.0),
-                    y1 = (py - r).coerceIn(0.0, 1.0),
-                    x2 = (px + r).coerceIn(0.0, 1.0),
-                    y2 = (py + r).coerceIn(0.0, 1.0),
-                )
-            }
-        }
-        return FULL_FRAME_ROI
-    }
-
-    private fun predictedX(frameIndex: Int): Double? {
-        val lx = lastX
-        if (lx != null && lastFrameIndex >= 0) {
-            val dt = (frameIndex - lastFrameIndex).coerceIn(1, 5)
-            return (lx + velX * dt).coerceIn(0.0, 1.0)
-        }
-        return seed?.x
-    }
-
-    private fun predictedY(frameIndex: Int): Double? {
-        val ly = lastY
-        if (ly != null && lastFrameIndex >= 0) {
-            val dt = (frameIndex - lastFrameIndex).coerceIn(1, 5)
-            return (ly + velY * dt).coerceIn(0.0, 1.0)
-        }
-        return seed?.y
-    }
-
-    private fun extractBlobs(
+    private fun extractAndScoreBlobs(
         rgb: ByteArray,
-        bg: FloatArray,
         w: Int,
         h: Int,
         xMin: Int,
         yMin: Int,
         xMax: Int,
         yMax: Int,
-    ): List<MotionBlob> {
+        frameIndex: Int,
+        timestampMs: Long,
+    ): List<DiscDetection> {
         visited.fill(0)
         val totalPixels = (w * h).toDouble()
-        val blobs = ArrayList<MotionBlob>()
+        val currentSeed = seed
+        val scored = ArrayList<DiscDetection>()
+
+        // Scale min pixel count modestly with resolution so 1-px noise is suppressed at 640p+
+        // while keeping small downrange discs (3-5 px) detectable.
+        val minPixels = max(MIN_BLOB_PIXELS, ((w / 320.0) * 1.5).roundToInt())
 
         for (sy in yMin..yMax) {
             val rowOff = sy * w
@@ -383,24 +434,27 @@ class TripodMotionDiscDetector(
                 visited[startIdx] = 1
 
                 var count = 0
+                var movingEdgeCount = 0
                 var sumX = 0.0
                 var sumY = 0.0
                 var minBx = sx
                 var maxBx = sx
                 var minBy = sy
                 var maxBy = sy
-                var sumR = 0.0
-                var sumG = 0.0
-                var sumB = 0.0
                 var sumDiff = 0.0
+                var sumSat = 0.0
 
                 while (head < tail) {
                     val idx = bfsQueue[head++]
                     val px = idx % w
                     val py = idx / w
+                    val dVal = diffStrength[idx].toDouble()
+                    val weight = dVal.coerceAtLeast(1.0)
                     count++
-                    sumX += px + 0.5
-                    sumY += py + 0.5
+                    if (edgeMotionMask[idx].toInt() != 0) movingEdgeCount++
+                    sumX += (px + 0.5) * weight
+                    sumY += (py + 0.5) * weight
+                    sumDiff += dVal
                     if (px < minBx) minBx = px
                     if (px > maxBx) maxBx = px
                     if (py < minBy) minBy = py
@@ -410,12 +464,11 @@ class TripodMotionDiscDetector(
                     val r = rgb[cIdx].toInt() and 0xFF
                     val g = rgb[cIdx + 1].toInt() and 0xFF
                     val b = rgb[cIdx + 2].toInt() and 0xFF
-                    sumR += r
-                    sumG += g
-                    sumB += b
-                    sumDiff += abs(r - bg[cIdx].toInt()) + abs(g - bg[cIdx + 1].toInt()) + abs(b - bg[cIdx + 2].toInt())
+                    val maxC = max(r, max(g, b))
+                    val minC = min(r, min(g, b))
+                    sumSat += (maxC - minC).toDouble()
 
-                    // 4-connected neighbors within ROI
+                    // 4-connected flood fill inside bounds.
                     if (px > xMin) {
                         val n = idx - 1
                         if (fgMask[n].toInt() != 0 && visited[n].toInt() == 0) {
@@ -446,104 +499,106 @@ class TripodMotionDiscDetector(
                     }
                 }
 
-                if (count < MIN_BLOB_PIXELS) continue
+                if (count < minPixels || movingEdgeCount == 0) continue
                 val areaFraction = count / totalPixels
                 if (areaFraction > MAX_BLOB_AREA_FRACTION) continue
 
                 val bw = (maxBx - minBx + 1).toDouble()
                 val bh = (maxBy - minBy + 1).toDouble()
                 val aspect = bw / bh
+                // Allow wider aspect ratios (up to 6.5) for fast motion-blurred horizontal disc streaks!
                 if (aspect < MIN_ASPECT_RATIO || aspect > MAX_ASPECT_RATIO) continue
 
                 val fillRatio = count / (bw * bh)
                 if (fillRatio < MIN_FILL_RATIO) continue
 
-                blobs += MotionBlob(
-                    cx = (sumX / count) / w.toDouble(),
-                    cy = (sumY / count) / h.toDouble(),
-                    normWidth = (bw / w.toDouble()).coerceIn(0.01, 0.25),
-                    normHeight = (bh / h.toDouble()).coerceIn(0.01, 0.25),
-                    areaFraction = areaFraction,
-                    fillRatio = fillRatio,
-                    meanR = sumR / count,
-                    meanG = sumG / count,
-                    meanB = sumB / count,
-                    meanDiff = sumDiff / count,
-                )
+                val totalWeight = sumDiff.coerceAtLeast(1.0)
+                val cx = (sumX / totalWeight) / w.toDouble()
+                val cy = (sumY / totalWeight) / h.toDouble()
+
+                // Suppress large thrower follow-through limbs inside the body exclusion box.
+                val insideThrower = currentSeed?.throwerExcludeBox?.contains(cx, cy) == true
+                if (insideThrower && areaFraction > 0.0025) continue
+
+                val meanDiff = sumDiff / count
+                val meanSat = sumSat / count
+                val contrastScore = (meanDiff / 140.0).coerceIn(0.0, 1.0)
+                val compactnessScore = fillRatio.coerceIn(0.0, 1.0)
+                val sizeScore = if (areaFraction <= 0.0045) {
+                    1.0
+                } else {
+                    (1.0 - (areaFraction - 0.0045) / 0.012).coerceIn(0.20, 1.0)
+                }
+                // Gentle chroma bonus for bright neon/high-vis discs without penalizing white discs.
+                val chromaBonus = (meanSat / 180.0).coerceIn(0.0, 1.0)
+                val throwerPenalty = if (insideThrower) 0.18 else 0.0
+
+                val confidence = (
+                    contrastScore * 0.44 +
+                        compactnessScore * 0.24 +
+                        sizeScore * 0.20 +
+                        chromaBonus * 0.12 -
+                        throwerPenalty
+                    ).coerceIn(0.0, 0.98)
+
+                if (confidence >= confidenceFloor) {
+                    scored += DiscDetection(
+                        frameIndex = frameIndex,
+                        x = cx.coerceIn(0.0, 1.0),
+                        y = cy.coerceIn(0.0, 1.0),
+                        width = (bw / w.toDouble()).coerceIn(0.008, 0.25),
+                        height = (bh / h.toDouble()).coerceIn(0.008, 0.25),
+                        confidence = confidence,
+                        timestampMs = timestampMs,
+                    )
+                }
             }
         }
-        return blobs
+
+        scored.sortByDescending { it.confidence }
+        return scored.take(MAX_CANDIDATES_PER_FRAME)
     }
 
-    private data class MotionBlob(
-        val cx: Double,
-        val cy: Double,
-        val normWidth: Double,
-        val normHeight: Double,
-        val areaFraction: Double,
-        val fillRatio: Double,
-        val meanR: Double,
-        val meanG: Double,
-        val meanB: Double,
-        val meanDiff: Double,
-    )
-
-    private data class ScoredBlob(
-        val blob: MotionBlob,
-        val confidence: Double,
-    )
-
     companion object {
-        const val DEFAULT_DIFF_THRESHOLD = 36
-        const val DEFAULT_CONFIDENCE_FLOOR = 0.22
-        private const val BG_ALPHA = 0.05f
+        const val DEFAULT_DIFF_THRESHOLD = 22
+        const val DEFAULT_CONFIDENCE_FLOOR = 0.20
+        private const val BG_ALPHA = 0.04f
         private const val MIN_BLOB_PIXELS = 2
         private const val MAX_BLOB_AREA_FRACTION = 0.016
-        private const val MIN_ASPECT_RATIO = 0.22
-        private const val MAX_ASPECT_RATIO = 4.8
-        private const val MIN_FILL_RATIO = 0.18
-        private const val MAX_VELOCITY_PER_FRAME = 0.22
-        private const val MAX_CANDIDATES_PER_FRAME = 4
-        private val FULL_FRAME_ROI = NormalizedBox(0.0, 0.0, 1.0, 1.0)
+        private const val MIN_ASPECT_RATIO = 0.16
+        private const val MAX_ASPECT_RATIO = 6.5
+        private const val MIN_FILL_RATIO = 0.16
+        private const val MAX_CANDIDATES_PER_FRAME = 10
     }
 }
 
 /**
  * End-to-end pure-JVM flight tracking pipeline combining any [DiscDetectorBackend]
- * with [OcSortTracker] and [Trajectory] coherence, smoothing, and gap
- * interpolation.
- *
- * Small fast-moving discs often have zero raw pixel-box IoU across adjacent
- * frames, so detections passed to [OcSortTracker] are padded to a minimum
- * association box (`MIN_ASSOC_BOX_NORM`) while preserving exact tight centroids
- * and boxes in the returned [FlightTrackingResult].
+ * (either [TripodMotionDiscDetector] or Android's LiteRT `WasbLiteDiscDetector`)
+ * with automatic [CameraMotionEstimator] stabilization, multi-hypothesis
+ * constant-acceleration trajectory linking, bidirectional RTS Kalman smoothing,
+ * and Catmull-Rom cubic spline occlusion bridging.
  */
 class FlightTrackingPipeline(
     private val backend: DiscDetectorBackend = TripodMotionDiscDetector(),
     private val fps: Double = 30.0,
 ) {
-    private val tracker = OcSortTracker(
-        fps = fps,
-        settings = OcSortSettings(
-            lostTrackBuffer = 20,
-            minimumConsecutiveFrames = 1,
-            minimumIouThreshold = 0.01,
-            directionConsistencyWeight = 0.4,
-            highConfidenceThreshold = backend.confidenceFloor,
-            deltaT = 2,
-        ),
-    )
-
-    private val trackStreams = LinkedHashMap<Int, MutableList<DiscDetection>>()
-    private val rawFallback = ArrayList<DiscDetection>()
-    private var frameWidth: Double = 320.0
-    private var frameHeight: Double = 180.0
+    private val cameraEstimator = CameraMotionEstimator()
+    private val cameraMotions = ArrayList<CameraMotionFrame>()
+    private val motionByFrame = HashMap<Int, CameraMotionFrame>()
+    private val perFrameCandidates = LinkedHashMap<Int, MutableList<DiscDetection>>()
+    private var seed: ReleaseSeed? = null
+    private var frameWidth: Double = 640.0
+    private var frameHeight: Double = 360.0
     private var processedFrames: Int = 0
 
     fun reset(seed: ReleaseSeed? = null) {
+        this.seed = seed
         backend.reset(seed)
-        trackStreams.clear()
-        rawFallback.clear()
+        cameraEstimator.reset()
+        cameraMotions.clear()
+        motionByFrame.clear()
+        perFrameCandidates.clear()
         processedFrames = 0
     }
 
@@ -552,99 +607,107 @@ class FlightTrackingPipeline(
         frameHeight = frame.height.toDouble()
         processedFrames = max(processedFrames, frameIndex + 1)
 
+        val motion = cameraEstimator.estimate(
+            frame = frame,
+            frameIndex = frameIndex,
+            excludeBox = seed?.throwerExcludeBox,
+        )
+        cameraMotions += motion
+        motionByFrame[frameIndex] = motion
+
         val candidates = backend.detectFrame(frame, frameIndex)
-        if (candidates.isEmpty()) {
-            tracker.update(emptyList())
-            return
-        }
+        recordCandidates(candidates)
+    }
 
-        // Preserve highest-confidence candidate per frame as fallback in case
-        // a very short clip never matures past OC-SORT's spawn frame.
-        rawFallback += candidates.first()
-
-        val assocDetections = candidates.map { det ->
-            val halfW = max(det.width, MIN_ASSOC_BOX_NORM) * 0.5 * frameWidth
-            val halfH = max(det.height, MIN_ASSOC_BOX_NORM) * 0.5 * frameHeight
-            val cx = det.x * frameWidth
-            val cy = det.y * frameHeight
-            TrackerDetection(
-                box = PixelBox(
-                    x1 = cx - halfW,
-                    y1 = cy - halfH,
-                    x2 = cx + halfW,
-                    y2 = cy + halfH,
-                ),
-                confidence = det.confidence,
-            )
-        }
-
-        val tracked = tracker.update(assocDetections)
-        for (match in tracked) {
-            val det = candidates[match.detectionIndex]
-            trackStreams.getOrPut(match.trackerId) { ArrayList() } += det
+    private fun recordCandidates(candidates: List<DiscDetection>) {
+        for (det in candidates) {
+            perFrameCandidates.getOrPut(det.frameIndex) { ArrayList() } += det
         }
     }
 
     /**
-     * Finalize tracking, pick the best moving disc trajectory, and run spatial
-     * coherence filtering, smoothing, and gap interpolation.
+     * Finalize tracking: flush buffered temporal frames, run multi-hypothesis
+     * kinematic trajectory linking in camera-stabilized coordinates, apply
+     * bidirectional RTS Kalman smoothing + Catmull-Rom occlusion bridging, and
+     * re-project into each frame's native coordinates while attaching
+     * [cameraMotions] for world-locked broadcast rendering.
      */
     fun finish(
         videoWidth: Double = frameWidth,
         videoHeight: Double = frameHeight,
     ): FlightTrackingResult {
-        // Choose the best OC-SORT track (longest genuinely moving track), falling
-        // back to raw top detections when OC-SORT has fewer than 3 matched points.
-        val chosenRaw = selectBestTrack()
-        if (chosenRaw.isEmpty()) {
+        recordCandidates(backend.flush())
+
+        if (perFrameCandidates.isEmpty()) {
             return FlightTrackingResult(
                 detections = emptyList(),
                 videoWidth = videoWidth,
                 videoHeight = videoHeight,
                 fps = fps,
                 totalFrames = processedFrames,
+                cameraMotions = cameraMotions.toList(),
             )
         }
 
-        val coherent = Trajectory.filterSpatialCoherence(chosenRaw, processedFrames)
-        val smoothed = Trajectory.smoothDetections(coherent)
-        val interpolated = Trajectory.interpolateDetections(smoothed, fps)
+        // Convert candidates into camera-stabilized frame-0 space for kinematic linking & RTS smoothing
+        // so camera pans or tripod shake don't corrupt velocity/acceleration consistency!
+        val stabilizedByFrame = LinkedHashMap<Int, List<DiscDetection>>(perFrameCandidates.size)
+        for ((fIdx, cands) in perFrameCandidates) {
+            val m = motionByFrame[fIdx]
+            stabilizedByFrame[fIdx] = if (m != null && (m.cumulativeDx != 0.0 || m.cumulativeDy != 0.0)) {
+                cands.map { d ->
+                    d.copy(
+                        x = (d.x - m.cumulativeDx).coerceIn(0.0, 1.0),
+                        y = (d.y - m.cumulativeDy).coerceIn(0.0, 1.0),
+                    )
+                }
+            } else {
+                cands
+            }
+        }
 
-        // Restore real timestamps where available while interpolating smoothly across bridged frames.
-        val realTimestamps = coherent.associate { it.frameIndex to it.timestampMs }
-        val baseMs = coherent.firstOrNull()?.timestampMs ?: 0L
-        val baseFrame = coherent.firstOrNull()?.frameIndex ?: 0
-        val reTimed = interpolated.map { det ->
+        val chosenStabilized = Trajectory.selectBestMultiHypothesisTrajectory(
+            perFrameCandidates = stabilizedByFrame,
+            seed = seed,
+        )
+        if (chosenStabilized.isEmpty()) {
+            return FlightTrackingResult(
+                detections = emptyList(),
+                videoWidth = videoWidth,
+                videoHeight = videoHeight,
+                fps = fps,
+                totalFrames = processedFrames,
+                cameraMotions = cameraMotions.toList(),
+            )
+        }
+
+        val smoothedStabilized = Trajectory.smoothDetectionsRts(chosenStabilized)
+        val interpolatedStabilized = Trajectory.interpolateDetectionsSpline(smoothedStabilized, fps)
+
+        // Restore real timestamps and project stabilized coordinates back into each frame's native view.
+        val realTimestamps = chosenStabilized.associate { it.frameIndex to it.timestampMs }
+        val baseMs = chosenStabilized.firstOrNull()?.timestampMs ?: 0L
+        val baseFrame = chosenStabilized.firstOrNull()?.frameIndex ?: 0
+        val reProjected = interpolatedStabilized.map { det ->
             val ts = realTimestamps[det.frameIndex]
                 ?: (baseMs + DiscDetection.timestampFor(det.frameIndex - baseFrame, fps))
-            det.copy(timestampMs = ts)
+            val m = motionByFrame[det.frameIndex]
+            val nativeX = if (m != null) (det.x + m.cumulativeDx).coerceIn(0.0, 1.0) else det.x
+            val nativeY = if (m != null) (det.y + m.cumulativeDy).coerceIn(0.0, 1.0) else det.y
+            det.copy(
+                x = nativeX,
+                y = nativeY,
+                timestampMs = ts,
+            )
         }
 
         return FlightTrackingResult(
-            detections = reTimed,
+            detections = reProjected,
             videoWidth = videoWidth,
             videoHeight = videoHeight,
             fps = fps,
             totalFrames = processedFrames,
+            cameraMotions = cameraMotions.toList(),
         )
-    }
-
-    private fun selectBestTrack(): List<DiscDetection> {
-        val candidates = trackStreams.values.filter { it.size >= 3 }
-        if (candidates.isEmpty()) return rawFallback
-
-        return candidates.maxByOrNull { stream ->
-            val first = stream.first()
-            val last = stream.last()
-            val netDisp = hypot(last.x - first.x, last.y - first.y)
-            val movingBonus = if (netDisp >= 0.05) 100.0 else 0.0
-            val meanConf = stream.sumOf { it.confidence } / stream.size
-            movingBonus + stream.size * 2.0 + netDisp * 30.0 + meanConf * 5.0
-        } ?: rawFallback
-    }
-
-    companion object {
-        /** Minimum normalized box width/height used for OC-SORT IoU association on small fast discs. */
-        private const val MIN_ASSOC_BOX_NORM = 0.09
     }
 }

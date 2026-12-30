@@ -51,7 +51,12 @@ interface SequentialFrameSource {
     ): DecodedClipMetadata?
 
     companion object {
-        const val DEFAULT_WORKING_WIDTH = 320
+        /**
+         * Default working width for flight tracking. Raised from 320 to 640 so
+         * downrange discs (8-14 px in 1080p) stay above the ~3 px appearance floor
+         * while keeping single-pass decode and temporal detection fast on mobile.
+         */
+        const val DEFAULT_WORKING_WIDTH = 640
     }
 }
 
@@ -81,7 +86,7 @@ class SequentialFrameDecoder(
         currentCoroutineContext().ensureActive()
         val safeStartMs = startMs.coerceAtLeast(0L)
         val safeFps = targetFps.coerceIn(5.0, 60.0)
-        val safeMaxWidth = maxWidth.coerceIn(64, 640)
+        val safeMaxWidth = maxWidth.coerceIn(64, 1280)
 
         val codecResult = try {
             decodeWithMediaCodec(
