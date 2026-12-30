@@ -4,9 +4,7 @@ import com.discflightschool.core.baseline.ProBaselineDatabase
 import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.model.FormFrame
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /** The confidence below which an ML Kit landmark is not trusted for an angle. */
 const val LANDMARK_CONFIDENCE_THRESHOLD = 0.5
@@ -329,15 +327,4 @@ object PostureMath {
             "trail_knee_flexion_deg" -> "trail"
             else -> null
         }
-
-    /** Synthesized angles used only when analysis could not run. */
-    fun mockAngles(progress: Double): Map<String, Double> = mapOf(
-        "rightElbowAngle" to 140 - sin(progress * Math.PI) * 50,
-        "leftElbowAngle" to 140 + sin(progress * Math.PI) * 20,
-        "rightShoulderAngle" to 90 + cos(progress * Math.PI * 2) * 60,
-        "leftShoulderAngle" to 100 + sin(progress * Math.PI) * 30,
-        "rightKneeAngle" to 160 + sin(progress * Math.PI * 2) * 20,
-        "leftKneeAngle" to 160 - sin(progress * Math.PI * 2) * 15,
-        "spineAngle" to 85 - sin(progress * Math.PI) * 10,
-    )
 }

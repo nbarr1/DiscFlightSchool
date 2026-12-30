@@ -116,7 +116,7 @@ class PostureAnalyzerTest {
     }
 
     @Test
-    fun `empty extracted frames returns mock analysis with clear reason`() = runTest {
+    fun `empty extracted frames returns failed analysis with empty frames and clear reason`() = runTest {
         val source = FakeFrameSource { _, _, _, _, _, _ -> emptyList() }
         val analyzer = PostureAnalyzer(source, FakeDetectorClient { null })
 
@@ -128,7 +128,8 @@ class PostureAnalyzerTest {
             frameCount = 60,
         )
 
-        assertTrue(result.isMock)
+        assertTrue(result.isFailed)
+        assertTrue(result.frames.isEmpty())
         assertTrue(result.failureReason.orEmpty().contains("No frames could be extracted"))
         assertEquals(500L, source.lastStartMs)
         assertEquals(3_500L, source.lastEndMs)
@@ -136,7 +137,7 @@ class PostureAnalyzerTest {
     }
 
     @Test
-    fun `decoded frames with zero detected poses returns mock analysis`() = runTest {
+    fun `decoded frames with zero detected poses returns failed analysis with 3_4 rear guidance`() = runTest {
         val source = FakeFrameSource { _, _, _, _, _, _ ->
             listOf(ExtractedFrame(0, "f0.jpg"), ExtractedFrame(1, "f1.jpg"))
         }
@@ -145,8 +146,10 @@ class PostureAnalyzerTest {
 
         val result = analyzer.analyzeForm("/tmp/clip.mp4", tempFolder.root)
 
-        assertTrue(result.isMock)
+        assertTrue(result.isFailed)
+        assertTrue(result.frames.isEmpty())
         assertTrue(result.failureReason.orEmpty().contains("No body pose was detected"))
+        assertTrue(result.failureReason.orEmpty().contains("3/4 rear angle"))
     }
 
     @Test
@@ -173,7 +176,7 @@ class PostureAnalyzerTest {
             onProgress = { progress += it },
         )
 
-        assertFalse(result.isMock)
+        assertFalse(result.isFailed)
         assertEquals(3, result.frames.size)
         assertEquals(0L, result.frames[0].timestampMs)
         assertEquals(FrameExtractor.POSE_INTERVAL_MS, result.frames[1].timestampMs)
@@ -197,7 +200,7 @@ class PostureAnalyzerTest {
 
         val result = analyzer.analyzeForm("/tmp/clip.mp4", tempFolder.root)
 
-        assertFalse(result.isMock)
+        assertFalse(result.isFailed)
         assertNull(result.frames[0].angles["xFactor"])
         assertNotNull(result.frames[0].angles["rightElbowAngle"])
         assertEquals(90.0, result.frames[0].angles.getValue("rightElbowAngle"), 1.0)
@@ -211,7 +214,7 @@ class PostureAnalyzerTest {
 
         val result = analyzer.analyzeForm("/tmp/clip.mp4", tempFolder.root)
 
-        assertFalse(result.isMock)
+        assertFalse(result.isFailed)
         assertNull(result.frames[0].angles["rightElbowAngle"])
         assertNotNull(result.frames[0].angles["leftElbowAngle"])
     }
@@ -282,7 +285,7 @@ class PostureAnalyzerTest {
     }
 
     @Test
-    fun `unexpected exception returns mock analysis with sanitized user-safe failureReason`() = runTest {
+    fun `unexpected exception returns failed analysis with empty frames and sanitized user-safe failureReason`() = runTest {
         val source = FakeFrameSource { _, _, _, _, _, _ ->
             throw IllegalStateException("Secret internal path /data/user/0/private.mp4 exploded")
         }
@@ -290,7 +293,8 @@ class PostureAnalyzerTest {
 
         val result = analyzer.analyzeForm("/tmp/clip.mp4", tempFolder.root)
 
-        assertTrue(result.isMock)
+        assertTrue(result.isFailed)
+        assertTrue(result.frames.isEmpty())
         assertEquals(PostureAnalyzer.USER_SAFE_FAILURE_REASON, result.failureReason)
         assertFalse(result.failureReason!!.contains("IllegalStateException"))
         assertFalse(result.failureReason!!.contains("/data/user"))

@@ -235,12 +235,12 @@ private fun TrendChart(scores: List<Double>, modifier: Modifier = Modifier) {
         if (scores.size == 1) {
             val center = Offset(size.width / 2f, yFor(scores.first()))
             drawCircle(
-                color = AppColors.FlightTracker.copy(alpha = 0.2f),
+                color = AppColors.Info.copy(alpha = 0.2f),
                 radius = 8.dp.toPx(),
                 center = center,
             )
             drawCircle(
-                color = AppColors.FlightTracker,
+                color = AppColors.Info,
                 radius = 4.dp.toPx(),
                 center = center,
             )
@@ -265,12 +265,12 @@ private fun TrendChart(scores: List<Double>, modifier: Modifier = Modifier) {
         fill.lineTo((scores.size - 1) * stepX, size.height)
         fill.close()
 
-        drawPath(fill, AppColors.FlightTracker.copy(alpha = 0.16f))
-        drawPath(line, AppColors.FlightTracker, style = Stroke(width = 2.dp.toPx()))
+        drawPath(fill, AppColors.Info.copy(alpha = 0.16f))
+        drawPath(line, AppColors.Info, style = Stroke(width = 2.dp.toPx()))
 
         scores.forEachIndexed { index, score ->
             drawCircle(
-                AppColors.FlightTracker,
+                AppColors.Info,
                 radius = 3.dp.toPx(),
                 center = Offset(index * stepX, yFor(score)),
             )
@@ -339,7 +339,7 @@ private fun SessionCard(
                     session.distanceFeet?.takeIf { it.isFinite() && it > 0.0 }?.let { feet ->
                         Chip(
                             "${PostureAnalysisController.formatDistanceInput(feet)} ft",
-                            AppColors.FlightTracker,
+                            AppColors.Info,
                         )
                     }
                 }

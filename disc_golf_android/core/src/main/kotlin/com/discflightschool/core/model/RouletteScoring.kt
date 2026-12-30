@@ -71,27 +71,13 @@ data class HoleScore(
     }
 
     companion object {
-        fun fromJson(json: JsonObject): HoleScore {
-            // Support the legacy format, which carried a single `challenge`.
-            if (json.containsKey("challenge") && !json.containsKey("throws")) {
-                val challenge = RouletteResult.fromJson(json.getValue("challenge").jsonObject)
-                return HoleScore(
-                    holeNumber = json.getValue("holeNumber").jsonPrimitive.int,
-                    par = json.getValue("par").jsonPrimitive.int,
-                    strokes = json.getValue("strokes").jsonPrimitive.int,
-                    throws = listOf(ThrowRecord(throwNumber = 1, challenge = challenge)),
-                    playerName = json.getValue("playerName").jsonPrimitive.content,
-                )
-            }
-
-            return HoleScore(
-                holeNumber = json.getValue("holeNumber").jsonPrimitive.int,
-                par = json.getValue("par").jsonPrimitive.int,
-                strokes = json.getValue("strokes").jsonPrimitive.int,
-                throws = json.getValue("throws").jsonArray.map { ThrowRecord.fromJson(it.jsonObject) },
-                playerName = json.getValue("playerName").jsonPrimitive.content,
-            )
-        }
+        fun fromJson(json: JsonObject): HoleScore = HoleScore(
+            holeNumber = json.getValue("holeNumber").jsonPrimitive.int,
+            par = json.getValue("par").jsonPrimitive.int,
+            strokes = json.getValue("strokes").jsonPrimitive.int,
+            throws = json.getValue("throws").jsonArray.map { ThrowRecord.fromJson(it.jsonObject) },
+            playerName = json.getValue("playerName").jsonPrimitive.content,
+        )
     }
 }
 

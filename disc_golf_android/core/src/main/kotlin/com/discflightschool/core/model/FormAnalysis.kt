@@ -132,15 +132,17 @@ data class FormAnalysis(
     val videoPath: String,
     val frames: List<FormFrame>,
     val score: Double,
-    /** True when pose detection failed and mock data was substituted. */
-    val isMock: Boolean = false,
     /**
-     * Why the analysis fell back to mock data, when it did. Null means either a
-     * real analysis, or a fallback because no pose was found in any frame (as
-     * opposed to the analysis throwing).
+     * Non-null when pose detection could not produce measurements (for example,
+     * no frames could be extracted or no person was detected). When non-null,
+     * [frames] is empty and downstream screens show filming guidance rather
+     * than synthetic placeholder angles.
      */
     val failureReason: String? = null,
 ) {
+    /** True when pose analysis failed to produce real measurements. */
+    val isFailed: Boolean get() = failureReason != null
+
     /** The analysis with every frame's maps detached from this one. */
     fun deepCopy(): FormAnalysis = copy(frames = frames.map { it.deepCopy() })
 
@@ -150,20 +152,28 @@ data class FormAnalysis(
         put("videoPath", JsonPrimitive(videoPath))
         put("frames", JsonArray(frames.map { it.toJson() }))
         put("score", JsonPrimitive(score))
-        put("isMock", JsonPrimitive(isMock))
         put("failureReason", failureReason?.let { JsonPrimitive(it) } ?: JsonNull)
     }
 
     companion object {
-        fun fromJson(json: JsonObject): FormAnalysis = FormAnalysis(
-            id = json.getValue("id").jsonPrimitive.content,
-            date = DateTimes.parse(json.getValue("date").jsonPrimitive.content),
-            videoPath = json.getValue("videoPath").jsonPrimitive.content,
-            frames = json.getValue("frames").jsonArray.map { FormFrame.fromJson(it.jsonObject) },
-            score = json.getValue("score").jsonPrimitive.double,
-            isMock = json["isMock"]?.asBooleanOrNull() ?: false,
-            failureReason = json["failureReason"]?.asStringOrNull(),
-        )
+        fun fromJson(json: JsonObject): FormAnalysis {
+            val legacyMock = json["isMock"]?.asBooleanOrNull() ?: false
+            val parsedReason = json["failureReason"]?.asStringOrNull()
+                ?: if (legacyMock) "Pose analysis could not be completed for this video." else null
+            val parsedFrames = if (legacyMock || parsedReason != null) {
+                emptyList()
+            } else {
+                json.getValue("frames").jsonArray.map { FormFrame.fromJson(it.jsonObject) }
+            }
+            return FormAnalysis(
+                id = json.getValue("id").jsonPrimitive.content,
+                date = DateTimes.parse(json.getValue("date").jsonPrimitive.content),
+                videoPath = json.getValue("videoPath").jsonPrimitive.content,
+                frames = parsedFrames,
+                score = json.getValue("score").jsonPrimitive.double,
+                failureReason = parsedReason,
+            )
+        }
 
         private fun JsonElement.asBooleanOrNull(): Boolean? =
             runCatching { jsonPrimitive.boolean }.getOrNull()

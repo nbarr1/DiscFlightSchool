@@ -405,4 +405,28 @@ class ScoringRepositoryTest {
         assertEquals(2, repo.savedRounds.value.single().scores.size)
         assertNull(store.getString(ScoringRepository.ACTIVE_ROUND_KEY))
     }
+
+    @Test
+    fun `clearSavedRounds removes every completed round from memory and storage`() {
+        val store = InMemoryKeyValueStore()
+        val repo = ScoringRepository(store)
+        repo.startNewRound(
+            listOf("Alice"),
+            customPars = listOf(3),
+            now = Instant.parse("2026-12-29T10:00:00Z"),
+        )
+        playRound(repo, listOf("Alice"), holes = 1)
+        repo.startNewRound(
+            listOf("Bob"),
+            customPars = listOf(3),
+            now = Instant.parse("2026-12-29T11:00:00Z"),
+        )
+        playRound(repo, listOf("Bob"), holes = 1)
+        assertEquals(2, repo.savedRounds.value.size)
+
+        repo.clearSavedRounds()
+
+        assertTrue(repo.savedRounds.value.isEmpty())
+        assertTrue(ScoringRepository(store).savedRounds.value.isEmpty())
+    }
 }

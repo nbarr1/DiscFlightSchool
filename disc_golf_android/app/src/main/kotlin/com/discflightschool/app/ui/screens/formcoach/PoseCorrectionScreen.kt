@@ -114,12 +114,12 @@ fun PoseCorrectionScreen(
     val videoPath = workbench.formVideoPath
     val source = workbench.analysis
 
-    if (videoPath == null || source == null || source.frames.isEmpty()) {
+    if (videoPath == null || source == null || source.isFailed || source.frames.isEmpty()) {
         Scaffold(topBar = { AppTopBar(title = "Correct pose", onBack = onBack) }) { padding ->
             EmptyState(
                 icon = Icons.Default.Edit,
                 title = "No analysis to correct",
-                message = "Analyze a form video before correcting its pose.",
+                message = source?.failureReason ?: "Analyze a form video before correcting its pose.",
                 modifier = Modifier.padding(padding),
             ) {
                 Button(onClick = onBack) { Text("Go back") }

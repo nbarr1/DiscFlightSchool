@@ -220,10 +220,12 @@ fun PostureAnalysisScreen(
     val windowHeightDp = LocalWindowInfo.current.containerDpSize.height
     val maxVideoHeight = (windowHeightDp * 0.55f).coerceIn(220.dp, 460.dp)
 
+    val hasValidAnalysis = analysis != null && !analysis.isFailed && analysis.frames.isNotEmpty()
+
     Scaffold(
         topBar = {
             AppTopBar(title = "Form analysis", onBack = onBack) {
-                if (analysis != null) {
+                if (hasValidAnalysis) {
                     IconButton(onClick = { showSkeleton = !showSkeleton }) {
                         Icon(
                             if (showSkeleton) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -287,6 +289,15 @@ fun PostureAnalysisScreen(
             return@Scaffold
         }
 
+        if (analysis.isFailed || analysis.frames.isEmpty()) {
+            AnalysisFailedState(
+                reason = analysis.failureReason,
+                onBack = onBack,
+                modifier = Modifier.padding(padding),
+            )
+            return@Scaffold
+        }
+
         val endBoundMs = PostureAnalysisController.endBoundMs(startMs, analysis.frames.size)
         val targetAngles = remember(
             currentFrame,
@@ -314,10 +325,6 @@ fun PostureAnalysisScreen(
                 .verticalScroll(rememberScrollState())
                 .readableWidth(),
         ) {
-            if (analysis.isMock) {
-                MockWarning(analysis.failureReason)
-            }
-
             // Cap video height so landscape phones and tablets keep controls visible.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stageHeight = min(maxWidth * (16f / 9f), maxVideoHeight)
@@ -498,14 +505,12 @@ fun PostureAnalysisScreen(
             )
 
             val savedSessions by container.formHistoryRepository.sessions.collectAsStateWithLifecycle()
-            if (!analysis.isMock) {
-                ThrowDistanceCard(
-                    sessionId = analysis.id,
-                    initialFeet = savedSessions
-                        .firstOrNull { it.id == analysis.id }?.distanceFeet,
-                    onSave = { feet -> controller.saveDistance(analysis.id, feet) },
-                )
-            }
+            ThrowDistanceCard(
+                sessionId = analysis.id,
+                initialFeet = savedSessions
+                    .firstOrNull { it.id == analysis.id }?.distanceFeet,
+                onSave = { feet -> controller.saveDistance(analysis.id, feet) },
+            )
 
             val kbContent by container.knowledgeBaseRepository.content.collectAsStateWithLifecycle()
             val knownArticleIds = remember(kbContent) {
@@ -603,39 +608,78 @@ private fun ThrowDistanceCard(
 }
 
 @Composable
-private fun MockWarning(reason: String?) {
+private fun AnalysisFailedState(
+    reason: String?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, top = 12.dp, end = 16.dp)
-            .background(AppColors.Bad.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
-            .border(1.5.dp, AppColors.Bad, RoundedCornerShape(8.dp))
-            .padding(12.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .readableWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(
-                Icons.Default.WarningAmber,
-                contentDescription = null,
-                tint = AppColors.Warning,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text("Analysis unavailable", fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AppColors.Bad.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                .border(1.5.dp, AppColors.Bad, RoundedCornerShape(12.dp))
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(
+                    Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = AppColors.Warning,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "Pose analysis couldn't measure this clip",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        reason ?: "No body pose was detected in this video.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+
+        SectionCard(title = "How to film a clear throw", accent = AppColors.Info) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    reason ?: "No person was detected. Try recording from the side with " +
-                        "good lighting.",
+                    "• Place your phone on a tripod behind the tee and 25–35° to your open " +
+                        "(chest) side — the 3/4 rear angle.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Spacer(Modifier.height(6.dp))
                 Text(
-                    "The angles and score below are simulated placeholders, not measurements " +
-                        "of your throw.",
+                    "• Keep your entire body (head to feet) visible from reach-back through " +
+                        "follow-through.",
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "• Film in even daylight and avoid pointing the camera straight into the sun.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "• Trim the clip so it starts just before your throw rather than during " +
+                        "a long walk-up.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
+        }
+
+        Button(
+            onClick = onBack,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Choose another video")
         }
     }
 }
@@ -699,14 +743,14 @@ private fun PhaseVerificationCard(
 ) {
     SectionCard(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        accent = AppColors.FlightTracker,
+        accent = AppColors.Info,
     ) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Default.Check,
                     contentDescription = null,
-                    tint = AppColors.FlightTracker,
+                    tint = AppColors.Info,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -852,7 +896,7 @@ private fun ScoreCard(score: Double?, proName: String?, throwType: String) {
                         progress = { (score / 100).toFloat() },
                         strokeWidth = 10.dp,
                         color = Formatting.scoreColor(score),
-                        trackColor = MaterialTheme.colorScheme.surface,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant,
                         modifier = Modifier.size(120.dp),
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -964,7 +1008,7 @@ private fun Suggestions(
     SectionCard(
         modifier = Modifier.padding(16.dp),
         title = "Suggestions",
-        accent = AppColors.FlightTracker,
+        accent = AppColors.Info,
     ) {
         Column {
             if (suggestions.isEmpty()) {

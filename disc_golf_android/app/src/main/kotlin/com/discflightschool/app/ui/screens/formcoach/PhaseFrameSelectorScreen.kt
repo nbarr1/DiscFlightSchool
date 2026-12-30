@@ -97,7 +97,17 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
 
     val player = rememberVideoPlayer(videoPath)
     val playback = rememberPlaybackState(player)
-    val marks = remember { mutableStateMapOf<String, Long>() }
+    val marks = remember(videoPath, startMs, endMs) {
+        mutableStateMapOf<String, Long>().apply {
+            workbench.phaseFrameIndices.forEach { (phase, frameIdx) ->
+                if (phase in phases) {
+                    val ts = (startMs + frameIdx * com.discflightschool.app.video.FrameExtractor.POSE_INTERVAL_MS)
+                        .coerceIn(startMs, endMs.coerceAtLeast(startMs))
+                    put(phase, ts)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(videoPath) { player.seekTo(startMs) }
 
@@ -116,6 +126,13 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
         player.seekTo((current + deltaMs).coerceIn(startMs, endMs))
     }
 
+    fun persistMarks() {
+        val lastFrame = (workbench.analysisFrameCount - 1).coerceAtLeast(0)
+        workbench.phaseFrameIndices = marks.mapValues { (_, timestampMs) ->
+            frameIndexFor(timestampMs, startMs).coerceIn(0, lastFrame)
+        }
+    }
+
     val allMarked = phases.all { it in marks }
 
     fun analyze() {
@@ -123,10 +140,7 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
         // end, because extraction treats the trim end as exclusive. Out of
         // range, it would be dropped by phase comparison, so clamp into the
         // frames that actually exist.
-        val lastFrame = (workbench.analysisFrameCount - 1).coerceAtLeast(0)
-        workbench.phaseFrameIndices = marks.mapValues { (_, timestampMs) ->
-            frameIndexFor(timestampMs, startMs).coerceIn(0, lastFrame)
-        }
+        persistMarks()
         onAnalyze()
     }
 
@@ -266,6 +280,7 @@ fun PhaseFrameSelectorScreen(onBack: () -> Unit, onAnalyze: () -> Unit) {
                                     markedAtMs = marks[phase],
                                     onMark = {
                                         marks[phase] = player.currentPosition.coerceIn(startMs, endMs)
+                                        persistMarks()
                                     },
                                 )
                             }

@@ -57,6 +57,19 @@ class PostureAnalysisController(
             return
         }
 
+        if (current.isFailed || current.frames.isEmpty()) {
+            workbench.proPhaseAngles = emptyMap()
+            workbench.proDataWarnings = emptyList()
+            workbench.verificationIndex = -1
+            _state.value = PostureAnalysisUiState(
+                players = filtered,
+                deviationScore = null,
+                suggestions = emptyList(),
+                suggestionsReady = true,
+            )
+            return
+        }
+
         val pro = workbench.proPlayer
         val score = if (database != null && pro != null) {
             val resolved = database.phaseAnglesWithFallback(pro, workbench.throwType)
@@ -90,7 +103,7 @@ class PostureAnalysisController(
             suggestionsReady = true,
         )
 
-        if (persistHistory && !current.isMock) {
+        if (persistHistory) {
             val existingDistance = formHistoryRepository.sessions.value
                 .firstOrNull { it.id == current.id }
                 ?.distanceFeet
@@ -120,6 +133,8 @@ class PostureAnalysisController(
     }
 
     fun startVerificationIfNeeded() {
+        val current = workbench.analysis ?: return
+        if (current.isFailed || current.frames.isEmpty()) return
         if (workbench.phaseFrameIndices.isNotEmpty() && workbench.verificationIndex < 0) {
             workbench.verificationIndex = 0
         }

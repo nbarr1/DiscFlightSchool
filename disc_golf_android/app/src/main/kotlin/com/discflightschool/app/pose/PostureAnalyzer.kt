@@ -178,10 +178,10 @@ class PostureAnalyzer(
     /**
      * Analyse up to [frameCount] frames of [videoPath] between [startMs] and [endMs].
      *
-     * Always returns an analysis, even when nothing could be measured: the
-     * screen still has something to render, and [FormAnalysis.failureReason]
-     * says why the numbers are synthesized rather than presenting them as a
-     * measurement.
+     * When frames cannot be extracted, no body pose is detected, or analysis
+     * fails, returns a [FormAnalysis] with empty [FormAnalysis.frames] and a
+     * user-safe [FormAnalysis.failureReason] instead of fabricating synthetic
+     * angles.
      */
     suspend fun analyzeForm(
         videoPath: String,
@@ -205,7 +205,7 @@ class PostureAnalyzer(
             )
 
             if (extracted.isEmpty()) {
-                return@withContext mockAnalysis(
+                return@withContext failedAnalysis(
                     videoPath,
                     "No frames could be extracted from this video. Check that the clip is a " +
                         "supported format and long enough to analyse.",
@@ -270,13 +270,14 @@ class PostureAnalyzer(
             }
 
             // Frames exist but no pose was found in any of them — the thrower is
-            // probably out of frame, too small, or the light is too poor. That
-            // is a real result, not a crash, but it must not be scored.
+            // probably out of frame, too small, or the light is too poor. Return
+            // an honest failure with filming guidance rather than placeholder data.
             if (frames.all { it.keyPoints.isEmpty() }) {
-                return@withContext mockAnalysis(
+                return@withContext failedAnalysis(
                     videoPath,
-                    "No body pose was detected in any frame. Record with your whole body in " +
-                        "frame, in good light, and try again.",
+                    "No body pose was detected in any frame. Place your phone on a tripod " +
+                        "at a 3/4 rear angle (behind and slightly to your open side) with " +
+                        "your full body in frame and good lighting, then try again.",
                 )
             }
 
@@ -309,7 +310,7 @@ class PostureAnalyzer(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Form analysis failed", e)
-            mockAnalysis(
+            failedAnalysis(
                 videoPath,
                 USER_SAFE_FAILURE_REASON,
             )
@@ -473,23 +474,15 @@ class PostureAnalyzer(
         return 90 - abs(spine)
     }
 
-    private fun mockAnalysis(videoPath: String, failureReason: String): FormAnalysis {
-        val frames = (0 until 30).map { index ->
-            FormFrame(
-                timestampMs = index * 100L,
-                angles = PostureMath.mockAngles(index / 30.0),
-            )
-        }
-        return FormAnalysis(
+    private fun failedAnalysis(videoPath: String, failureReason: String): FormAnalysis =
+        FormAnalysis(
             id = System.currentTimeMillis().toString(),
             date = Instant.now(),
             videoPath = videoPath,
-            frames = frames,
+            frames = emptyList(),
             score = 0.0,
-            isMock = true,
             failureReason = failureReason,
         )
-    }
 
     companion object {
         private const val TAG = "PostureAnalyzer"

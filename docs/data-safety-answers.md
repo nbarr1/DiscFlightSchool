@@ -30,22 +30,22 @@ This document is the reproducible answer key for the Google Play Console **App C
 
 1. **`SharedPreferences`** (`"disc_flight_school"`, `Context.MODE_PRIVATE` in `AppContainer.kt`):
    - User preferences (`AppPreferences.kt`): `onboarding_complete`, `is_left_handed`, `preferred_throw_type`.
+   - Active drafts: `workbench_draft` (`WorkbenchState.kt`), `active_scored_round`, `active_scored_player`, `active_hole_draft` (`ScoringRepository.kt`).
    - Saved history & rounds: `saved_rounds.list` (`ScoringRepository.kt`), `form_session_history.list` (`FormHistoryRepository.kt`), `roulette_spin_history` (`RouletteHistoryRepository.kt`).
-   - One-time upgrade marker: `flutter_preferences_migrated` (`AndroidStores.kt`, migrates legacy `FlutterSharedPreferences` entries on upgrade).
-   - `android:allowBackup="false"` is declared in `AndroidManifest.xml` (and Android 12+ `data_extraction_rules.xml` is tracked in Milestone M4).
+   - `android:allowBackup="false"` and Android 12+ `data_extraction_rules.xml` (`disc_golf_android/app/src/main/res/xml/data_extraction_rules.xml`) both exclude app data from cloud backup and device transfer.
 2. **App-private video files** (`context.filesDir/videos/` in `VideoLibrary.kt`):
-   - Imported clips (`throw_<timestamp>.mp4`) and captured clips (`capture_<timestamp>.mp4`, exposed strictly to the camera app via `FileProvider` authority `${applicationId}.fileprovider`).
-   - Not added to the system media gallery. Removed when the user clears app storage or uninstalls the app (and via an in-app stored-videos deletion control scheduled for Milestone M4).
+   - Imported clips (`throw_<timestamp>.mp4`) and captured clips (`capture_<timestamp>.mp4`, exposed strictly to the system camera app via `FileProvider` authority `${applicationId}.fileprovider`).
+   - Not added to the system media gallery. Removed in-app via Form Coach -> **Stored videos** (`StoredVideosDialog.kt`), or when the user clears app storage or uninstalls the app.
+   - Completed Roulette rounds and spins can be deleted in-app in **Roulette history** (and on saved **Scorecards**); Form Coach history can be cleared in-app in **Session history**.
 
 ## Permissions snapshot (`AndroidManifest.xml`)
 
 - `android.permission.INTERNET` — required by Google ML Kit / Google Play Services diagnostic transport; the app makes zero first-party HTTP requests.
 - `android.permission.READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`) — fallback for video picking on Android 12 and lower.
-- `android.permission.CAMERA` & `android.permission.WRITE_EXTERNAL_STORAGE` (`maxSdkVersion="28"`) — currently declared in `AndroidManifest.xml`; scheduled for removal in Milestone M4 (`AUD-36`) because `ActivityResultContracts.CaptureVideo` delegates recording to the system camera app via `FileProvider` URI grants.
-- `android.permission.RECORD_AUDIO` & `android.permission.READ_MEDIA_VIDEO` — deliberately omitted.
+- `android.permission.CAMERA`, `android.permission.RECORD_AUDIO`, `android.permission.WRITE_EXTERNAL_STORAGE`, and `android.permission.READ_MEDIA_VIDEO` — deliberately omitted (`ActivityResultContracts.CaptureVideo` delegates recording to the system camera app via `FileProvider` URI grants, and `PickVisualMedia` uses the system photo picker).
 
 ## Pre-submission owner checklist
 
-1. Re-verify Google's latest [ML Kit Android Data Disclosure](https://developers.google.com/ml-kit/android-data-disclosure) for `pose-detection-accurate` before submitting to Google Play.
-2. Verify that Milestone M4 updates to `PrivacyPolicy.kt` and `docs/privacy-policy.md` (covering ML Kit diagnostics and in-app video deletion) have landed and `PrivacyPolicyTest` passes.
+1. Re-verify Google's latest [ML Kit Android Data Disclosure](https://developers.google.com/ml-kit/android-data-disclosure) for `pose-detection-accurate` (and any future Flight Tracking runtime) before submitting to Google Play.
+2. Confirm `PrivacyPolicyTest` passes so `PrivacyPolicy.kt` and `docs/privacy-policy.md` remain byte-for-byte identical.
 3. Publish `docs/privacy-policy.md` at a public URL (for example, by enabling GitHub Pages on this repository) and enter that URL in **Google Play Console -> App Content -> Privacy Policy**.

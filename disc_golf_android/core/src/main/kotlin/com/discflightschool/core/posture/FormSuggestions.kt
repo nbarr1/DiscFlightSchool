@@ -41,6 +41,7 @@ object FormSuggestions {
             PostureMath.extractUserPhaseAngles(frames, throwType, phaseFrameIndices)
 
         val suggestions = ArrayList<FormSuggestion>()
+        var evaluatedCount = 0
 
         for (phaseName in ProBaselineDatabase.phaseNames(throwType)) {
             val userAngles = userPhaseAngles[phaseName] ?: continue
@@ -76,9 +77,12 @@ object FormSuggestions {
                 if (!userAngle.isFinite()) continue
                 val comparableUser = ProBaselineDatabase.comparableAngle(appKey, userAngle)
                 val deviationSD = (comparableUser - refAngle) / refSD
+                if (!deviationSD.isFinite()) continue
+
+                evaluatedCount++
 
                 // Only flag deviations beyond one standard deviation.
-                if (!deviationSD.isFinite() || abs(deviationSD) <= 1.0) continue
+                if (abs(deviationSD) <= 1.0) continue
 
                 suggestionForAngle(
                     appKey = appKey,
@@ -92,7 +96,11 @@ object FormSuggestions {
             }
         }
 
-        return suggestions.ifEmpty { positiveSuggestions() }
+        return when {
+            suggestions.isNotEmpty() -> suggestions
+            evaluatedCount > 0 -> positiveSuggestions()
+            else -> insufficientMeasurementsSuggestions()
+        }
     }
 
     /** Build a specific coaching suggestion for one angle deviation. */
@@ -223,9 +231,20 @@ object FormSuggestions {
     )
 
     fun positiveSuggestions(): List<FormSuggestion> = listOf(
-        FormSuggestion("Your angles are within the pro range — great form!"),
-        FormSuggestion("Focus on smooth, controlled movements"),
-        FormSuggestion("Try recording from different angles for a fuller picture"),
+        FormSuggestion("Your measured angles are within the reference range — solid form!"),
+        FormSuggestion("Focus on smooth, controlled timing from plant through release"),
+        FormSuggestion("Keep filming from a 3/4 rear angle to track your consistency across sessions"),
+    )
+
+    fun insufficientMeasurementsSuggestions(): List<FormSuggestion> = listOf(
+        FormSuggestion(
+            "Not enough joint angles could be measured clearly in this clip to generate " +
+                "reliable form cues.",
+        ),
+        FormSuggestion(
+            "Set your phone on a tripod at a 3/4 rear angle (behind and slightly to your " +
+                "open side) with your full body visible in good light, then try again.",
+        ),
     )
 
     private fun format1(value: Double): String {

@@ -1,5 +1,7 @@
 # DiscFlightSchool — Comprehensive Project Audit
 
+> **Status note:** This document is a point-in-time snapshot of commit `3da0323`. Findings `AUD-01..AUD-53` were bulk-remediated in commit `67a3d96`, and subsequent Milestone M0 fixes removed synthetic mock analysis fallbacks, wired `WorkbenchState` / `ActiveHoleDraft` persistence, added in-app round deletion, removed legacy Flutter migration and `CAMERA` / `WRITE_EXTERNAL_STORAGE` permissions, and confirmed product intent in `PRODUCT.md`. Owner GitHub governance items (GitHub Pages, `production` signing environment, secret scanning, and deleting legacy secrets) remain tracked in `docs/google-play-readiness-plan.md`.
+
 **Audit Date:** 2026-12-27  
 **Target Repository:** `nbarr1/DiscFlightSchool` (`/home/antigravity/nbarr1/DiscFlightSchool`)  
 **Baseline Commit:** `3da032319b3795f2abf14e57fa8177fb4e3ab306` (`3da0323` on `main`)  

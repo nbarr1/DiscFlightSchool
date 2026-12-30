@@ -137,7 +137,7 @@ fun AngleWaveform(
             if (segment.first == segment.last) {
                 val index = segment.first
                 drawCircle(
-                    color = AppColors.FlightTracker,
+                    color = AppColors.Info,
                     radius = isolatedDotRadius,
                     center = Offset(xFor(index), yFor(angleData[index])),
                 )
@@ -159,8 +159,8 @@ fun AngleWaveform(
                 fill.lineTo(xFor(segment.last), size.height)
                 fill.close()
 
-                drawPath(fill, AppColors.FlightTracker.copy(alpha = 0.2f))
-                drawPath(trace, AppColors.FlightTracker, style = Stroke(width = strokeWidthPx))
+                drawPath(fill, AppColors.Info.copy(alpha = 0.2f))
+                drawPath(trace, AppColors.Info, style = Stroke(width = strokeWidthPx))
             }
         }
 

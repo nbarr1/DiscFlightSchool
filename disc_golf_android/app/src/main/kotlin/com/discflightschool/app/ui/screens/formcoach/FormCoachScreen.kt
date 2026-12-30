@@ -93,9 +93,8 @@ fun FormCoachScreen(
     var storedBytes by remember { mutableLongStateOf(0L) }
     var showStoredVideos by remember { mutableStateOf(false) }
 
-    // Handedness and throw type are remembered across launches — including the
-    // values carried over from the Flutter app — rather than resetting to a
-    // right-handed backhand every time the process starts.
+    // Handedness and throw type are remembered across launches rather than
+    // resetting to a right-handed backhand every time the process starts.
     val preferences = container.appPreferences
     var throwType by remember {
         mutableStateOf(
@@ -293,6 +292,18 @@ fun FormCoachScreen(
                 }
             }
 
+            Spacer(Modifier.height(16.dp))
+
+            SectionCard(title = "Filming setup (3/4 rear angle)", accent = AppColors.Info) {
+                Text(
+                    "Set your phone on a tripod behind the tee and 25–35° to your open " +
+                        "(chest) side so your full body stays in frame from reach-back " +
+                        "through follow-through in good light.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             Spacer(Modifier.height(20.dp))
 
             Button(
@@ -331,10 +342,10 @@ fun FormCoachScreen(
                 Spacer(Modifier.height(20.dp))
                 SectionCard(title = "Last analysis", accent = AppColors.FormCoach) {
                     Column {
-                        if (lastAnalysis.isMock) {
+                        if (lastAnalysis.isFailed) {
                             Text(
                                 lastAnalysis.failureReason
-                                    ?: "Pose detection failed on the last video.",
+                                    ?: "Pose detection could not measure the last video.",
                                 color = AppColors.Warning,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -346,7 +357,9 @@ fun FormCoachScreen(
                             )
                         }
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = onOpenAnalysis) { Text("View analysis") }
+                        Button(onClick = onOpenAnalysis) {
+                            Text(if (lastAnalysis.isFailed) "View filming tips" else "View analysis")
+                        }
                     }
                 }
             }
