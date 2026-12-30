@@ -60,8 +60,10 @@ fun AppNavHost(startOnHome: Boolean) {
         composable(Destinations.HOME) {
             HomeScreen(
                 onOpenFormCoach = { navController.navigate(Destinations.FORM_COACH) },
+                onOpenHistory = { navController.navigate(Destinations.FORM_HISTORY) },
                 onOpenBag = { navController.navigate(Destinations.MY_BAG) },
                 onOpenRoulette = { navController.navigate(Destinations.ROULETTE) },
+                onResumeRound = { navController.navigate(Destinations.PLAY_ROUND) },
                 onOpenKnowledgeBase = { navController.navigate(Destinations.KNOWLEDGE_BASE) },
                 onOpenPrivacyPolicy = { navController.navigate(Destinations.PRIVACY_POLICY) },
             )
@@ -144,7 +146,10 @@ fun AppNavHost(startOnHome: Boolean) {
         }
 
         composable(Destinations.FORM_HISTORY) {
-            FormHistoryScreen(onBack = { navController.popBackStack() })
+            FormHistoryScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSession = { navController.navigate(Destinations.POSTURE_ANALYSIS) },
+            )
         }
 
         // ── Roulette ─────────────────────────────────────────────────────

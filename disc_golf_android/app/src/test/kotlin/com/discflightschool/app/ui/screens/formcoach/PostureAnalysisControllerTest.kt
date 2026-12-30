@@ -422,7 +422,7 @@ class PostureAnalysisControllerTest {
 
         workbench.throwType = ThrowTypes.BACKHAND
         workbench.isLeftHanded = false
-        workbench.analysis = sampleAnalysis(id = "flight-1")
+        workbench.analysis = sampleAnalysis(id = "flight-1", elbowAngle = 128.0)
         controller.refreshDerived(persistHistory = true)
 
         // Right-drifting path: Turnover for RHBH, Hyzer Arc for RHFH
@@ -447,15 +447,18 @@ class PostureAnalysisControllerTest {
         assertNotNull(savedSummary)
         assertEquals(FlightCurves.TURNOVER, savedSummary!!.flightCurve)
         assertEquals(6, throwRepo.loadDetail("flight-1")!!.flightPoints.size)
+        // Wide pocket elbow (128°) + BH Turnover produces a Form-Flight rounding insight
+        assertTrue(controller.state.value.formFlightInsights.any { it.kbArticleId == "drill_power_pocket" })
 
         // Toggling to Forehand reclassifies the same 2-D flight path to Hyzer Arc and persists it
         controller.selectThrowType(ThrowTypes.FOREHAND)
         assertEquals(FlightCurves.HYZER_ARC, throwRepo.sessionById("flight-1")!!.flightSummary!!.flightCurve)
         assertEquals(6, throwRepo.loadDetail("flight-1")!!.flightPoints.size)
 
-        // Clearing flight tracking wipes workbench and persisted flight fields while keeping form frames
+        // Clearing flight tracking wipes workbench, insights, and persisted flight fields while keeping form frames
         controller.clearFlightTracking()
         assertNull(throwRepo.sessionById("flight-1")!!.flightSummary)
+        assertTrue(controller.state.value.formFlightInsights.isEmpty())
         assertTrue(throwRepo.loadDetail("flight-1")!!.flightPoints.isEmpty())
         assertEquals(10, throwRepo.loadDetail("flight-1")!!.formFrames.size)
     }
