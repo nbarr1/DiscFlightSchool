@@ -33,3 +33,7 @@ yarn.lock
 .DS_Store
 Thumbs.db
 *.swp
+
+# Python bytecode
+__pycache__/
+*.py[cod]
