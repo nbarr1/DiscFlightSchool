@@ -17,6 +17,7 @@ class AppPreferencesTest {
         assertFalse(prefs.onboardingComplete)
         assertFalse(prefs.isLeftHanded)
         assertEquals(ThrowTypes.BACKHAND, prefs.preferredThrowType)
+        assertFalse(prefs.rouletteUseBag)
     }
 
     @Test
@@ -27,14 +28,17 @@ class AppPreferencesTest {
         writer.onboardingComplete = true
         writer.isLeftHanded = true
         writer.preferredThrowType = ThrowTypes.FOREHAND
+        writer.rouletteUseBag = true
 
         val reader = AppPreferences(store)
         assertTrue(reader.onboardingComplete)
         assertTrue(reader.isLeftHanded)
         assertEquals(ThrowTypes.FOREHAND, reader.preferredThrowType)
+        assertTrue(reader.rouletteUseBag)
 
         assertEquals(true, store.getBoolean(AppPreferences.ONBOARDING_COMPLETE))
         assertEquals(true, store.getBoolean(AppPreferences.LEFT_HANDED))
         assertEquals(ThrowTypes.FOREHAND, store.getString(AppPreferences.THROW_TYPE))
+        assertEquals(true, store.getBoolean(AppPreferences.ROULETTE_USE_BAG))
     }
 }

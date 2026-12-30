@@ -137,14 +137,25 @@ fun PostureAnalysisScreen(
         return
     }
 
-    val controller = remember(workbench, container.formHistoryRepository, container.proBaselineRepository) {
+    val controller = remember(
+        workbench,
+        container.formHistoryRepository,
+        container.throwSessionRepository,
+        container.bagRepository,
+        container.proBaselineRepository,
+    ) {
         PostureAnalysisController(
             workbench = workbench,
             formHistoryRepository = container.formHistoryRepository,
+            throwSessionRepository = container.throwSessionRepository,
+            bagRepository = container.bagRepository,
             loadDatabase = { container.proBaselineRepository.database() },
         )
     }
     val uiState by controller.state.collectAsStateWithLifecycle()
+    val allBagDiscs by container.bagRepository.discs.collectAsStateWithLifecycle()
+    val activeBagDiscs = remember(allBagDiscs) { allBagDiscs.filter { it.inBag } }
+    val unifiedSessions by container.throwSessionRepository.sessions.collectAsStateWithLifecycle()
 
     var isAnalyzing by remember { mutableStateOf(workbench.analysis == null) }
     var analysisProgress by remember { mutableFloatStateOf(0f) }
@@ -152,6 +163,7 @@ fun PostureAnalysisScreen(
     var showThresholds by remember { mutableStateOf(true) }
     var currentFrame by remember { mutableIntStateOf(0) }
     var proMenuExpanded by remember { mutableStateOf(false) }
+    var discMenuExpanded by remember { mutableStateOf(false) }
 
     val player = rememberVideoPlayer(videoPath)
     val playback = rememberPlaybackState(player)
@@ -453,6 +465,65 @@ fun PostureAnalysisScreen(
                             Text("Forehand")
                         }
                     }
+
+                    val currentUnified = remember(unifiedSessions, analysis.id) {
+                        unifiedSessions.firstOrNull { it.id == analysis.id }
+                    }
+                    if (activeBagDiscs.isNotEmpty() || currentUnified?.disc != null) {
+                        Spacer(Modifier.height(12.dp))
+                        val selectedDiscLabel = currentUnified?.disc?.labelWithPlastic
+                            ?: workbench.selectedBagDiscId?.let { id ->
+                                allBagDiscs.firstOrNull { it.id == id }?.labelWithPlastic
+                            }
+                            ?: "None"
+                        ExposedDropdownMenuBox(
+                            expanded = discMenuExpanded,
+                            onExpandedChange = { discMenuExpanded = it },
+                        ) {
+                            OutlinedTextField(
+                                value = selectedDiscLabel,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Disc thrown (optional)") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(discMenuExpanded)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                            )
+                            ExposedDropdownMenu(
+                                expanded = discMenuExpanded,
+                                onDismissRequest = { discMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("None") },
+                                    onClick = {
+                                        discMenuExpanded = false
+                                        controller.selectDisc(null)
+                                    },
+                                )
+                                activeBagDiscs.forEach { disc ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(disc.labelWithPlastic)
+                                                Text(
+                                                    "${disc.category} · ${disc.flightNumbersLabel}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            discMenuExpanded = false
+                                            controller.selectDisc(disc.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -505,10 +576,12 @@ fun PostureAnalysisScreen(
             )
 
             val savedSessions by container.formHistoryRepository.sessions.collectAsStateWithLifecycle()
+            val unifiedDistance = unifiedSessions
+                .firstOrNull { it.id == analysis.id }?.distanceFeet
             ThrowDistanceCard(
                 sessionId = analysis.id,
-                initialFeet = savedSessions
-                    .firstOrNull { it.id == analysis.id }?.distanceFeet,
+                initialFeet = unifiedDistance
+                    ?: savedSessions.firstOrNull { it.id == analysis.id }?.distanceFeet,
                 onSave = { feet -> controller.saveDistance(analysis.id, feet) },
             )
 

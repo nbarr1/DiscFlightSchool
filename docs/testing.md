@@ -18,11 +18,11 @@ on every pull request (`.github/workflows/android-tests.yml`), and
 ## Android coverage
 
 Everything that can be tested without a device lives in `:core` or in pure-JVM
-helpers in `:app`. Currently the repository contains **29 unit test files and
-250 `@Test` methods** (`15` files / `172` tests in `:core` and `14` files / `78`
+helpers in `:app`. Currently the repository contains **33 unit test files and
+264 `@Test` methods** (`18` files / `183` tests in `:core` and `15` files / `81`
 tests in `:app`).
 
-#### `:core` (15 files, 172 tests)
+#### `:core` (18 files, 183 tests)
 
 | File | Covers |
 |---|---|
@@ -37,14 +37,17 @@ tests in `:app`).
 | `DateTimesTest.kt` (5 tests) | ISO-8601 parsing and formatting round trips |
 | `FrameSamplingTest.kt` (5 tests) | which timestamps a trimmed clip is sampled at: trim start, span, frame cap, clip duration |
 | `KnowledgeSearchTest.kt` (5 tests) | local keyword search: tokenizing, ranking, source citations, no-keyword and no-match messages |
+| `BagRepositoryTest.kt` (4 tests) | personal bag catalog/custom add, active/shelf sorting, corrupt-store resilience, snapshot isolation, Roulette bag filtering |
 | `DataContractsTest.kt` (4 tests) | persisted JSON round trips and rejecting legacy `isMock` placeholder frames |
 | `ScoredRoundTest.kt` (4 tests) | scored round completion, raw/weighted scoring, active hole draft JSON round trips |
+| `ThrowSessionRepositoryTest.kt` (4 tests) | unified throw summary/detail JSON round trips, 200-session eviction of lazy detail blobs, idempotent legacy form-history migration, filtering & trends |
+| `DiscCatalogAssetTest.kt` (3 tests) | bundled `disc_catalog.json` schema, 356-mold flight number bounds, unique IDs, offline search ranking |
 | `KnowledgeBaseAssetTest.kt` (3 tests) | bundled `knowledge_base.json` schema, categories, and citation integrity |
-| `AppPreferencesTest.kt` (2 tests) | onboarding, handedness, and preferred throw type persistence |
+| `AppPreferencesTest.kt` (2 tests) | onboarding, handedness, preferred throw type, and Roulette bag toggle persistence |
 
-#### `:app` (14 files, 78 tests)
+#### `:app` (15 files, 81 tests)
 
-`PostureAnalyzerTest.kt` (10), `SkeletonOverlayTest.kt` (10), `FormattingTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `PostureAnalysisControllerTest.kt` (7), `VideoLibraryTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `WorkbenchStateTest.kt` (5), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
+`PostureAnalyzerTest.kt` (10), `SkeletonOverlayTest.kt` (10), `FormattingTest.kt` (8), `PostureAnalysisControllerTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `VideoLibraryTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `WorkbenchStateTest.kt` (5), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), `GzipFileThrowDetailStoreTest.kt` (2), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
 
 ### What these tests deliberately do not cover
 

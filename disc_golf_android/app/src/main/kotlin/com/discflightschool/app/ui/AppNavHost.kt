@@ -10,6 +10,7 @@ import androidx.navigation.navArgument
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.screens.HomeScreen
 import com.discflightschool.app.ui.screens.OnboardingScreen
+import com.discflightschool.app.ui.screens.bag.MyBagScreen
 import com.discflightschool.app.ui.screens.formcoach.FormCoachScreen
 import com.discflightschool.app.ui.screens.formcoach.FormHistoryScreen
 import com.discflightschool.app.ui.screens.formcoach.PhaseComparisonScreen
@@ -59,10 +60,15 @@ fun AppNavHost(startOnHome: Boolean) {
         composable(Destinations.HOME) {
             HomeScreen(
                 onOpenFormCoach = { navController.navigate(Destinations.FORM_COACH) },
+                onOpenBag = { navController.navigate(Destinations.MY_BAG) },
                 onOpenRoulette = { navController.navigate(Destinations.ROULETTE) },
                 onOpenKnowledgeBase = { navController.navigate(Destinations.KNOWLEDGE_BASE) },
                 onOpenPrivacyPolicy = { navController.navigate(Destinations.PRIVACY_POLICY) },
             )
+        }
+
+        composable(Destinations.MY_BAG) {
+            MyBagScreen(onBack = { navController.popBackStack() })
         }
 
         // ── Form Coach ───────────────────────────────────────────────────
@@ -71,6 +77,7 @@ fun AppNavHost(startOnHome: Boolean) {
             FormCoachScreen(
                 onBack = { navController.popBackStack() },
                 onOpenHistory = { navController.navigate(Destinations.FORM_HISTORY) },
+                onOpenBag = { navController.navigate(Destinations.MY_BAG) },
                 onVideoSelected = { navController.navigate(Destinations.FORM_TRIM) },
                 onOpenAnalysis = { navController.navigate(Destinations.POSTURE_ANALYSIS) },
             )

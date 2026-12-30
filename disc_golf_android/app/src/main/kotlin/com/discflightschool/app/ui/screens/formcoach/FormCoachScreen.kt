@@ -40,6 +40,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.ui.components.AppTopBar
 import com.discflightschool.app.ui.components.SectionCard
@@ -76,6 +78,7 @@ import kotlinx.coroutines.launch
 fun FormCoachScreen(
     onBack: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenBag: () -> Unit,
     onVideoSelected: () -> Unit,
     onOpenAnalysis: () -> Unit,
 ) {
@@ -84,10 +87,14 @@ fun FormCoachScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val allBagDiscs by container.bagRepository.discs.collectAsStateWithLifecycle()
+    val activeBagDiscs = remember(allBagDiscs) { allBagDiscs.filter { it.inBag } }
+
     var playersWithBackhand by remember { mutableStateOf<List<String>>(emptyList()) }
     var playersWithForehand by remember { mutableStateOf<List<String>>(emptyList()) }
     var playersLoaded by remember { mutableStateOf(false) }
     var proMenuExpanded by remember { mutableStateOf(false) }
+    var discMenuExpanded by remember { mutableStateOf(false) }
 
     var storedCount by remember { mutableIntStateOf(0) }
     var storedBytes by remember { mutableLongStateOf(0L) }
@@ -104,7 +111,14 @@ fun FormCoachScreen(
         )
     }
     var selectedPro by remember { mutableStateOf(workbench.proPlayer) }
+    var selectedBagDiscId by remember { mutableStateOf(workbench.selectedBagDiscId) }
     var isLeftHanded by remember { mutableStateOf(preferences.isLeftHanded) }
+
+    LaunchedEffect(activeBagDiscs) {
+        if (selectedBagDiscId != null && activeBagDiscs.none { it.id == selectedBagDiscId }) {
+            selectedBagDiscId = null
+        }
+    }
 
     suspend fun refreshStorageSummary() {
         val (count, bytes) = container.videoLibrary.storedVideoCountAndBytes()
@@ -146,6 +160,7 @@ fun FormCoachScreen(
             proPlayer = selectedPro,
             throwType = throwType,
             isLeftHanded = isLeftHanded,
+            bagDiscId = selectedBagDiscId,
         )
         onVideoSelected()
     }
@@ -254,6 +269,89 @@ fun FormCoachScreen(
                                         },
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    if (activeBagDiscs.isEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Disc thrown (optional)", fontWeight = FontWeight.Medium)
+                                Text(
+                                    "Add discs to My Bag to tag throws and filter your history by mold.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(onClick = onOpenBag) {
+                                Text("Open bag")
+                            }
+                        }
+                    } else {
+                        val selectedDisc = remember(selectedBagDiscId, activeBagDiscs) {
+                            activeBagDiscs.firstOrNull { it.id == selectedBagDiscId }
+                        }
+                        ExposedDropdownMenuBox(
+                            expanded = discMenuExpanded,
+                            onExpandedChange = { discMenuExpanded = it },
+                        ) {
+                            OutlinedTextField(
+                                value = selectedDisc?.labelWithPlastic ?: "No disc selected",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Disc thrown (optional)") },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(discMenuExpanded)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                            )
+                            ExposedDropdownMenu(
+                                expanded = discMenuExpanded,
+                                onDismissRequest = { discMenuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("No disc selected") },
+                                    onClick = {
+                                        selectedBagDiscId = null
+                                        workbench.selectedBagDiscId = null
+                                        discMenuExpanded = false
+                                    },
+                                )
+                                activeBagDiscs.forEach { disc ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(disc.labelWithPlastic)
+                                                Text(
+                                                    "${disc.category} · ${disc.flightNumbersLabel}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            selectedBagDiscId = disc.id
+                                            workbench.selectedBagDiscId = disc.id
+                                            discMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = onOpenBag) {
+                                Text("Manage my bag")
                             }
                         }
                     }
@@ -395,6 +493,7 @@ fun FormCoachScreen(
         StoredVideosDialog(
             videoLibrary = container.videoLibrary,
             workbench = workbench,
+            throwSessionRepository = container.throwSessionRepository,
             onChanged = { scope.launch { refreshStorageSummary() } },
             onDismiss = { showStoredVideos = false },
         )

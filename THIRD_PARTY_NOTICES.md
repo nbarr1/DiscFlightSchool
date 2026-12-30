@@ -61,3 +61,9 @@ The following components are licensed under the **Apache License, Version 2.0** 
 - **Upstream Source:** https://junit.org/junit4/
 - **License:** [Eclipse Public License, Version 1.0](https://www.eclipse.org/legal/epl-v10.html)
 - **Notes:** Unit test dependency only (`testImplementation` in `:core` and `:app`); not packaged into release APK/AAB artifacts.
+
+---
+
+## 5. Disc Manufacturer Names & Trademarks (Non-Affiliation Notice)
+
+The bundled offline disc catalog (`disc_golf_android/app/src/main/assets/data/disc_catalog.json`) lists publicly published disc manufacturer names, mold names, and four-number flight ratings solely for nominative identification so players can log the discs in their personal bag. All manufacturer and mold names are trademarks or registered trademarks of their respective owners (including Innova Champion Discs, Discraft, MVP Disc Sports / Axiom / Streamline, Latitude 64, Dynamic Discs, Westside Discs, Discmania, Kastaplast, Prodigy Disc, Clash Discs, Thought Space Athletics, Gateway, Mint Discs, Trash Panda, Infinite Discs, and Legacy Discs). Disc Flight School is not affiliated with, endorsed by, or sponsored by any disc golf manufacturer, and bundles no manufacturer logos, stamp artwork, or copyrighted descriptions.

@@ -71,6 +71,14 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
             persistDraftIfEnabled()
         }
 
+    private val _selectedBagDiscId = mutableStateOf<String?>(null)
+    var selectedBagDiscId: String?
+        get() = _selectedBagDiscId.value
+        set(value) {
+            _selectedBagDiscId.value = value
+            persistDraftIfEnabled()
+        }
+
     /** The analysed range of the clip, in milliseconds from the start of the file. */
     private val _analysisStartMs = mutableLongStateOf(0L)
     var analysisStartMs: Long
@@ -140,12 +148,14 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
         proPlayer: String?,
         throwType: String,
         isLeftHanded: Boolean,
+        bagDiscId: String? = null,
     ) {
         batchPersist {
             formVideoPath = videoPath
             this.proPlayer = proPlayer
             this.throwType = throwType
             this.isLeftHanded = isLeftHanded
+            selectedBagDiscId = bagDiscId
             analysisStartMs = 0L
             analysisEndMs = 0L
             analysisFrameCount = 0
@@ -164,6 +174,7 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
             proPlayer = null
             throwType = ThrowTypes.BACKHAND
             isLeftHanded = false
+            selectedBagDiscId = null
             analysisStartMs = 0L
             analysisEndMs = 0L
             analysisFrameCount = 0
@@ -218,6 +229,7 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
             put("proPlayer", _proPlayer.value?.let(::JsonPrimitive) ?: JsonNull)
             put("throwType", JsonPrimitive(_throwType.value))
             put("isLeftHanded", JsonPrimitive(_isLeftHanded.value))
+            put("selectedBagDiscId", _selectedBagDiscId.value?.let(::JsonPrimitive) ?: JsonNull)
             put("analysisStartMs", JsonPrimitive(_analysisStartMs.longValue))
             put("analysisEndMs", JsonPrimitive(_analysisEndMs.longValue))
             put("analysisFrameCount", JsonPrimitive(_analysisFrameCount.intValue))
@@ -264,6 +276,7 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
             _proPlayer.value = obj["proPlayer"]?.asNonBlankStringOrNull()
             _throwType.value = parsedThrowType
             _isLeftHanded.value = (obj["isLeftHanded"] as? JsonPrimitive)?.booleanOrNull ?: false
+            _selectedBagDiscId.value = obj["selectedBagDiscId"]?.asNonBlankStringOrNull()
             _analysisStartMs.longValue =
                 ((obj["analysisStartMs"] as? JsonPrimitive)?.longOrNull ?: 0L).coerceAtLeast(0L)
             _analysisEndMs.longValue =

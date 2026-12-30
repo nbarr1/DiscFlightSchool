@@ -2,6 +2,8 @@ package com.discflightschool.app
 
 import android.content.Context
 import com.discflightschool.app.data.AssetContent
+import com.discflightschool.app.data.DiscCatalogRepository
+import com.discflightschool.app.data.GzipFileThrowDetailStore
 import com.discflightschool.app.data.KnowledgeBaseRepository
 import com.discflightschool.app.data.ProBaselineRepository
 import com.discflightschool.app.data.SharedPreferencesStore
@@ -11,9 +13,12 @@ import com.discflightschool.app.ui.WorkbenchState
 import com.discflightschool.app.ui.screens.roulette.RoundPlayState
 import com.discflightschool.app.video.FrameExtractor
 import com.discflightschool.core.data.AppPreferences
+import com.discflightschool.core.data.BagRepository
 import com.discflightschool.core.data.FormHistoryRepository
 import com.discflightschool.core.data.RouletteHistoryRepository
 import com.discflightschool.core.data.ScoringRepository
+import com.discflightschool.core.data.ThrowSessionRepository
+import java.io.File
 
 /**
  * The app's long-lived objects, built once and shared by every screen.
@@ -39,11 +44,21 @@ class AppContainer(context: Context) {
     val scoringRepository = ScoringRepository(preferencesStore)
     val formHistoryRepository = FormHistoryRepository(preferencesStore)
     val rouletteHistoryRepository = RouletteHistoryRepository(preferencesStore)
+    val bagRepository = BagRepository(preferencesStore)
+
+    private val throwDetailStore = GzipFileThrowDetailStore(File(appContext.filesDir, "throws"))
+    val throwSessionRepository = ThrowSessionRepository(
+        indexStore = preferencesStore,
+        detailStore = throwDetailStore,
+    ).also {
+        it.migrateLegacyFormHistoryIfNeeded(formHistoryRepository.sessions.value)
+    }
 
     private val assets = AssetContent(appContext)
 
     val knowledgeBaseRepository = KnowledgeBaseRepository(assets)
     val proBaselineRepository = ProBaselineRepository(assets)
+    val discCatalogRepository = DiscCatalogRepository(assets)
 
     val frameExtractor = FrameExtractor()
     val videoLibrary = VideoLibrary(appContext)

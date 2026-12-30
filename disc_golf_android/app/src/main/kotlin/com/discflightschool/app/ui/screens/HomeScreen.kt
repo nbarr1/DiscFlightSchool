@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material3.Icon
@@ -34,10 +35,11 @@ import com.discflightschool.app.ui.components.NavigationCard
 import com.discflightschool.app.ui.components.readableWidth
 import com.discflightschool.app.ui.theme.AppColors
 
-/** The three things the app does, and its privacy policy. */
+/** Home hub for Form Coach, My Bag, Disc Roulette, Knowledge Base, and Privacy Policy. */
 @Composable
 fun HomeScreen(
     onOpenFormCoach: () -> Unit,
+    onOpenBag: () -> Unit,
     onOpenRoulette: () -> Unit,
     onOpenKnowledgeBase: () -> Unit,
     onOpenPrivacyPolicy: () -> Unit,
@@ -84,6 +86,14 @@ fun HomeScreen(
                 icon = Icons.Default.AccessibilityNew,
                 accent = AppColors.FormCoach,
                 onClick = onOpenFormCoach,
+            )
+            Spacer(Modifier.height(16.dp))
+            NavigationCard(
+                title = "My Bag",
+                description = "Manage your discs for throws and roulette",
+                icon = Icons.Default.Album,
+                accent = AppColors.Info,
+                onClick = onOpenBag,
             )
             Spacer(Modifier.height(16.dp))
             NavigationCard(

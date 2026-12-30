@@ -17,13 +17,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,23 +59,48 @@ import com.discflightschool.app.ui.components.AppTopBar
 import com.discflightschool.app.ui.components.EmptyState
 import com.discflightschool.app.ui.components.readableWidth
 import com.discflightschool.app.ui.theme.AppColors
-import com.discflightschool.core.data.FormHistoryRepository
-import com.discflightschool.core.model.FormSessionRecord
+import com.discflightschool.core.data.ThrowSessionRepository
+import com.discflightschool.core.model.ThrowSessionSummary
 import com.discflightschool.core.model.ThrowTypes
 
-/** Every saved form session, with a score trend per throw type. */
+/** Every saved throw session, with a score trend per throw type and optional disc filtering. */
 @Composable
 fun FormHistoryScreen(onBack: () -> Unit) {
     val container = LocalAppContainer.current
-    val repository = container.formHistoryRepository
+    val repository = container.throwSessionRepository
     val sessions by repository.sessions.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
+    var sessionToDelete by remember { mutableStateOf<ThrowSessionSummary?>(null) }
+    var selectedDiscKey by remember { mutableStateOf<String?>(null) }
 
-    val backhandScores = remember(sessions) {
-        FormHistoryRepository.trendOf(sessions, ThrowTypes.BACKHAND, n = 10).mapNotNull { it.score }
+    val discFilters = remember(sessions) {
+        val seen = LinkedHashMap<String, String>()
+        sessions.forEach { session ->
+            val disc = session.disc ?: return@forEach
+            val key = disc.bagDiscId ?: "name:${disc.labelWithPlastic}"
+            seen.putIfAbsent(key, disc.labelWithPlastic)
+        }
+        seen.entries.map { it.key to it.value }
     }
-    val forehandScores = remember(sessions) {
-        FormHistoryRepository.trendOf(sessions, ThrowTypes.FOREHAND, n = 10).mapNotNull { it.score }
+    val activeDiscKey = selectedDiscKey?.takeIf { key -> discFilters.any { it.first == key } }
+    val visibleSessions = remember(sessions, activeDiscKey) {
+        if (activeDiscKey == null) {
+            sessions
+        } else {
+            sessions.filter { session ->
+                val disc = session.disc ?: return@filter false
+                (disc.bagDiscId ?: "name:${disc.labelWithPlastic}") == activeDiscKey
+            }
+        }
+    }
+
+    val backhandScores = remember(visibleSessions) {
+        ThrowSessionRepository.trendOf(visibleSessions, ThrowTypes.BACKHAND, n = 10)
+            .mapNotNull { it.formScore }
+    }
+    val forehandScores = remember(visibleSessions) {
+        ThrowSessionRepository.trendOf(visibleSessions, ThrowTypes.FOREHAND, n = 10)
+            .mapNotNull { it.formScore }
     }
 
     Scaffold(
@@ -103,6 +131,32 @@ fun FormHistoryScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (discFilters.isNotEmpty()) {
+                item(key = "disc_filters") {
+                    LazyRow(
+                        modifier = Modifier.readableWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "all_discs") {
+                            FilterChip(
+                                selected = activeDiscKey == null,
+                                onClick = { selectedDiscKey = null },
+                                label = { Text("All discs") },
+                            )
+                        }
+                        items(discFilters, key = { it.first }) { (key, label) ->
+                            FilterChip(
+                                selected = activeDiscKey == key,
+                                onClick = {
+                                    selectedDiscKey = if (activeDiscKey == key) null else key
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            }
+
             if (backhandScores.isNotEmpty()) {
                 item(key = "trend_backhand") {
                     TrendSection(
@@ -127,13 +181,40 @@ fun FormHistoryScreen(onBack: () -> Unit) {
                 }
             }
 
-            items(sessions, key = { it.id }) { session ->
+            items(visibleSessions, key = { it.id }) { session ->
                 SessionCard(
                     session = session,
+                    onDelete = { sessionToDelete = session },
                     modifier = Modifier.readableWidth(),
                 )
             }
         }
+    }
+
+    sessionToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { sessionToDelete = null },
+            title = { Text("Delete session?") },
+            text = {
+                Text(
+                    "Remove the saved session from ${Formatting.dateTime(target.date)}? " +
+                        "This cannot be undone.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        repository.deleteSession(target.id)
+                        sessionToDelete = null
+                    },
+                ) {
+                    Text("Delete", color = AppColors.Bad)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sessionToDelete = null }) { Text("Cancel") }
+            },
+        )
     }
 
     if (confirmClear) {
@@ -144,7 +225,8 @@ fun FormHistoryScreen(onBack: () -> Unit) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        repository.clearHistory()
+                        repository.clearAll()
+                        container.formHistoryRepository.clearHistory()
                         confirmClear = false
                     },
                 ) {
@@ -281,10 +363,11 @@ private fun TrendChart(scores: List<Double>, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionCard(
-    session: FormSessionRecord,
+    session: ThrowSessionSummary,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val score = session.score
+    val score = session.formScore
     val color = score?.let(Formatting::scoreColor)
         ?: MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -333,6 +416,12 @@ private fun SessionCard(
                         if (session.throwType == ThrowTypes.BACKHAND) "Backhand" else "Forehand",
                         AppColors.FormCoach,
                     )
+                    session.disc?.let { disc ->
+                        Chip(
+                            "${disc.labelWithPlastic} · ${disc.flightNumbersLabel}",
+                            AppColors.Good,
+                        )
+                    }
                     session.proPlayer?.let {
                         Chip("vs $it", AppColors.Accent)
                     }
@@ -348,6 +437,13 @@ private fun SessionCard(
                     "${session.frameCount} frames analyzed",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Default.DeleteOutline,
+                    contentDescription = "Delete session",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
