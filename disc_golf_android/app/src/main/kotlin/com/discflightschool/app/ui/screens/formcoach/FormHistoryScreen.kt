@@ -431,6 +431,16 @@ private fun SessionCard(
                             AppColors.Info,
                         )
                     }
+                    session.flightSummary?.flightCurve?.let { curve ->
+                        Chip(curve, AppColors.Accent)
+                    }
+                    session.flightSummary?.hangTimeSeconds?.let { hangSec ->
+                        val prefix = if (session.flightSummary?.hangTimeTruncated == true) "≥" else ""
+                        Chip(
+                            "$prefix${Formatting.decimal(hangSec)}s hang",
+                            AppColors.Good,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(

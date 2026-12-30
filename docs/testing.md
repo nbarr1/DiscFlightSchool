@@ -18,38 +18,45 @@ on every pull request (`.github/workflows/android-tests.yml`), and
 ## Android coverage
 
 Everything that can be tested without a device lives in `:core` or in pure-JVM
-helpers in `:app`. Currently the repository contains **35 unit test files and
-275 `@Test` methods** (`20` files / `192` tests in `:core` and `15` files / `83`
+helpers in `:app`. Currently the repository contains **43 unit test files and
+357 `@Test` methods** (`27` files / `269` tests in `:core` and `16` files / `88`
 tests in `:app`).
 
-#### `:core` (20 files, 192 tests)
+#### `:core` (27 files, 269 tests)
 
 | File | Covers |
 |---|---|
 | `PostureMathTest.kt` (42 tests) | lead/trail knee labelling per throw type, physiological-limit clamping (including 20° FH trunk lean) vs dropping, light 3-frame smoothing, pro deviation scoring, phase averaging |
 | `AngleCalculatorTest.kt` (32 tests) | 2-D/3-D joint angles, X-factor sign and magnitude, camera-plane-invariant 3-D trunk inclination, Catmull-Rom control-point interpolation, anchor filling |
+| `DiscDetectionTest.kt` (26 tests) | candidate selection, velocity-aware spatial coherence filtering (fast launch & airborne vs stationary walk-up), smoothing, gap interpolation, unified `FlightTrackPoint` conversion |
 | `ScoringRepositoryTest.kt` (23 tests) | round persistence (including undo/re-enter duplicate-save regression), active hole draft persistence, round deletion and clear-all, corrupt-store resilience, statistics |
+| `DetectionQualityTest.kt` (20 tests) | honest automatic tracking quality flags (`TOO_FEW_DETECTIONS`, `LOW_COVERAGE`, `MOSTLY_INTERPOLATED`, `WEAK_MATCHES`) and seed sampling |
 | `ProBaselineDatabaseTest.kt` (13 tests) | baseline parsing, phase mapping, fallback resolution, quality warnings, SD helpers |
+| `WorldAnchorTest.kt` (12 tests) | similarity transforms and world-locked trail projection across camera pan |
 | `FormHistoryRepositoryTest.kt` (10 tests) | session upserts, distance updates, 50-record cap, trend filtering, corrupt-store resilience |
 | `FormSuggestionsTest.kt` (10 tests) | composite-target & pro coaching cues across BH/FH, plant-to-release bracing feedback, top-3 segment-deduplicated prioritization, xFactor normalization, KB drill integrity, insufficient-measurements handling |
 | `RouletteTest.kt` (10 tests) | disc/power/shape generation, incompatible-combination filtering, difficulty weighting |
+| `FlightMetricsAnalyzerTest.kt` (6 tests) | honest monocular hang time & left-frame truncation detection, 2-D flight curve classification (Straight, Hyzer Arc, Turnover, S-Curve, Flex) across RH/LH BH/FH, frame-relative launch bands, and KB article ID integrity |
 | `FormSessionDistanceTest.kt` (6 tests) | plant phase ordering, excluding plant from pro-baseline comparison, optional self-reported throw distance persistence and validation |
+| `TrackerTest.kt` (6 tests) | `FrameIndexing` trim-space conversions and `GeometricSplineTracker` Catmull-Rom spline generation |
 | `DateTimesTest.kt` (5 tests) | ISO-8601 parsing and formatting round trips |
 | `FrameSamplingTest.kt` (5 tests) | which timestamps a trimmed clip is sampled at: trim start, span, frame cap, clip duration |
 | `KnowledgeSearchTest.kt` (5 tests) | local keyword search: tokenizing, ranking, source citations, no-keyword and no-match messages |
 | `AutoPhaseDetectorTest.kt` (4 tests) | automatic solo-tripod throw-window localization and chronological 5-phase kinematic detection across RH/LH BH/FH and elbow-only fallback |
 | `BagRepositoryTest.kt` (4 tests) | personal bag catalog/custom add, active/shelf sorting, corrupt-store resilience, snapshot isolation, Roulette bag filtering |
 | `DataContractsTest.kt` (4 tests) | persisted JSON round trips and rejecting legacy `isMock` placeholder frames |
+| `OcSortTrackerTest.kt` (4 tests) | OC-SORT Kalman + observation-centric association parity against golden `ocsort_fixture.json` |
 | `ScoredRoundTest.kt` (4 tests) | scored round completion, raw/weighted scoring, active hole draft JSON round trips |
 | `ThrowSessionRepositoryTest.kt` (4 tests) | unified throw summary/detail JSON round trips, 200-session eviction of lazy detail blobs, idempotent legacy form-history migration, filtering & trends |
 | `CompositeFormTargetsTest.kt` (3 tests) | biomechanically validated 3-D composite target ranges across all 5 phases (including `plant` and forehand trunk lean) and unified range scoring |
 | `DiscCatalogAssetTest.kt` (3 tests) | bundled `disc_catalog.json` schema, 356-mold flight number bounds, unique IDs, offline search ranking |
 | `KnowledgeBaseAssetTest.kt` (3 tests) | bundled `knowledge_base.json` schema (38 articles including 6 step-by-step drills), categories, WCAG contrast, and citation integrity |
+| `TripodMotionDiscDetectorTest.kt` (3 tests) | end-to-end zero-weight `TripodMotionDiscDetector` + `OcSortTracker` + `FlightTrackingPipeline` tracking on synthetic tripod scenes with thrower distractors and occlusion gaps |
 | `AppPreferencesTest.kt` (2 tests) | onboarding, handedness, preferred throw type, and Roulette bag toggle persistence |
 
-#### `:app` (15 files, 83 tests)
+#### `:app` (16 files, 88 tests)
 
-`PostureAnalyzerTest.kt` (11), `SkeletonOverlayTest.kt` (11), `FormattingTest.kt` (8), `PostureAnalysisControllerTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `VideoLibraryTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `WorkbenchStateTest.kt` (5), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), `GzipFileThrowDetailStoreTest.kt` (2), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
+`PostureAnalyzerTest.kt` (11), `SkeletonOverlayTest.kt` (11), `PostureAnalysisControllerTest.kt` (9), `FormattingTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `VideoLibraryTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `WorkbenchStateTest.kt` (5), `FlightTrackerEngineTest.kt` (4), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), `GzipFileThrowDetailStoreTest.kt` (2), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
 
 ### What these tests deliberately do not cover
 
