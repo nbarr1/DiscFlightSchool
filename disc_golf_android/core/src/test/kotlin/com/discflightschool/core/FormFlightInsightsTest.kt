@@ -25,19 +25,25 @@ class FormFlightInsightsTest {
         pocketAngles: Map<String, Double> = emptyMap(),
         releaseAngles: Map<String, Double> = emptyMap(),
     ): Pair<List<FormFrame>, Map<String, Int>> {
+        // Space phases by 2 frames so windowRadius = 1 mirrors a real 20 fps clip
+        // without blending power_pocket into release.
         val frames = listOf(
             FormFrame(timestampMs = 0L, angles = emptyMap()),
-            FormFrame(timestampMs = 50L, angles = plantAngles),
-            FormFrame(timestampMs = 100L, angles = pocketAngles),
-            FormFrame(timestampMs = 150L, angles = releaseAngles),
-            FormFrame(timestampMs = 200L, angles = emptyMap()),
+            FormFrame(timestampMs = 50L, angles = emptyMap()),
+            FormFrame(timestampMs = 100L, angles = plantAngles),
+            FormFrame(timestampMs = 150L, angles = emptyMap()),
+            FormFrame(timestampMs = 200L, angles = pocketAngles),
+            FormFrame(timestampMs = 250L, angles = emptyMap()),
+            FormFrame(timestampMs = 300L, angles = releaseAngles),
+            FormFrame(timestampMs = 350L, angles = emptyMap()),
+            FormFrame(timestampMs = 400L, angles = emptyMap()),
         )
         val phases = mapOf(
             "reach_back" to 0,
-            ProBaselineDatabase.PLANT to 1,
-            "power_pocket" to 2,
-            "release" to 3,
-            "follow_through" to 4,
+            ProBaselineDatabase.PLANT to 2,
+            "power_pocket" to 4,
+            "release" to 6,
+            "follow_through" to 8,
         )
         return frames to phases
     }
