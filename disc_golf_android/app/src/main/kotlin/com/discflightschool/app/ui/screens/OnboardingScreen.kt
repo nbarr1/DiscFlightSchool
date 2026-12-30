@@ -28,7 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -66,27 +66,28 @@ private val onboardingPages = listOf(
     OnboardingPage(
         icon = null,
         title = "Welcome to\nDisc Flight School",
-        body = "Your personal disc golf coach — analyze your form and practice " +
-            "smarter with guided challenges.",
+        body = "Your 100% offline disc golf coach — unify throwing form, on-device " +
+            "flight tracking, and your personal bag with zero accounts or ads.",
     ),
     OnboardingPage(
         icon = Icons.Default.AccessibilityNew,
-        title = "Form Coach",
-        body = "Record a throw and let on-device pose detection score your technique. " +
-            "Compare against pro baselines phase by phase and get targeted cues to fix " +
-            "the angles that matter most.",
+        title = "Form & Flight Tracking",
+        body = "Set your phone on a tripod at a 3/4 rear angle. Auto-detect all five " +
+            "throw phases, trace your disc flight, and see how body mechanics shape " +
+            "your flight curve.",
     ),
     OnboardingPage(
-        icon = Icons.Default.Casino,
-        title = "Disc Roulette",
-        body = "Spin for a random disc, shot shape, and hindrance. Play a full scored " +
-            "round where every stroke is weighted by how hard the challenge was.",
+        icon = Icons.Default.Album,
+        title = "Personal Bag",
+        body = "Add discs in seconds from 350+ offline molds. Tag what you threw to " +
+            "track form and distance trends disc by disc, or spin Disc Roulette from " +
+            "your own bag.",
     ),
     OnboardingPage(
         icon = Icons.AutoMirrored.Filled.MenuBook,
-        title = "Knowledge Base",
-        body = "Browse tips, drills, and technique articles — or ask a question and get " +
-            "an answer grounded in the peer-reviewed research bundled with the app.",
+        title = "Drills & Disc Roulette",
+        body = "Practice step-by-step biomechanical drills grounded in peer-reviewed " +
+            "research, and play weighted Disc Roulette rounds on the course.",
     ),
 )
 
@@ -153,7 +154,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                                 if (index == pagerState.currentPage) {
                                     AppColors.Accent
                                 } else {
-                                    Color.White.copy(alpha = 0.24f)
+                                    Color.White.copy(alpha = 0.48f)
                                 },
                                 RoundedCornerShape(4.dp),
                             ),

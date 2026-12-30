@@ -18,11 +18,11 @@ on every pull request (`.github/workflows/android-tests.yml`), and
 ## Android coverage
 
 Everything that can be tested without a device lives in `:core` or in pure-JVM
-helpers in `:app`. Currently the repository contains **43 unit test files and
-357 `@Test` methods** (`27` files / `269` tests in `:core` and `16` files / `88`
+helpers in `:app`. Currently the repository contains **45 unit test files and
+365 `@Test` methods** (`29` files / `276` tests in `:core` and `16` files / `89`
 tests in `:app`).
 
-#### `:core` (27 files, 269 tests)
+#### `:core` (29 files, 276 tests)
 
 | File | Covers |
 |---|---|
@@ -45,18 +45,20 @@ tests in `:app`).
 | `AutoPhaseDetectorTest.kt` (4 tests) | automatic solo-tripod throw-window localization and chronological 5-phase kinematic detection across RH/LH BH/FH and elbow-only fallback |
 | `BagRepositoryTest.kt` (4 tests) | personal bag catalog/custom add, active/shelf sorting, corrupt-store resilience, snapshot isolation, Roulette bag filtering |
 | `DataContractsTest.kt` (4 tests) | persisted JSON round trips and rejecting legacy `isMock` placeholder frames |
+| `FormFlightInsightsTest.kt` (4 tests) | plain-language body-mechanics to flight-outcome correlations (nose-up + spine, early hyzer + knee brace/driver speed, BH/FH turnover + elbow mechanics, S-curve positive reinforcement) and KB ID integrity |
 | `OcSortTrackerTest.kt` (4 tests) | OC-SORT Kalman + observation-centric association parity against golden `ocsort_fixture.json` |
 | `ScoredRoundTest.kt` (4 tests) | scored round completion, raw/weighted scoring, active hole draft JSON round trips |
 | `ThrowSessionRepositoryTest.kt` (4 tests) | unified throw summary/detail JSON round trips, 200-session eviction of lazy detail blobs, idempotent legacy form-history migration, filtering & trends |
 | `CompositeFormTargetsTest.kt` (3 tests) | biomechanically validated 3-D composite target ranges across all 5 phases (including `plant` and forehand trunk lean) and unified range scoring |
 | `DiscCatalogAssetTest.kt` (3 tests) | bundled `disc_catalog.json` schema, 356-mold flight number bounds, unique IDs, offline search ranking |
 | `KnowledgeBaseAssetTest.kt` (3 tests) | bundled `knowledge_base.json` schema (38 articles including 6 step-by-step drills), categories, WCAG contrast, and citation integrity |
+| `ThrowHistoryAnalyticsTest.kt` (3 tests) | multi-axis throw filtering (throw type, bag disc, flight curve), chronological form score & distance trends, summary stats, and video-deleted session retention |
 | `TripodMotionDiscDetectorTest.kt` (3 tests) | end-to-end zero-weight `TripodMotionDiscDetector` + `OcSortTracker` + `FlightTrackingPipeline` tracking on synthetic tripod scenes with thrower distractors and occlusion gaps |
 | `AppPreferencesTest.kt` (2 tests) | onboarding, handedness, preferred throw type, and Roulette bag toggle persistence |
 
-#### `:app` (16 files, 88 tests)
+#### `:app` (16 files, 89 tests)
 
-`PostureAnalyzerTest.kt` (11), `SkeletonOverlayTest.kt` (11), `PostureAnalysisControllerTest.kt` (9), `FormattingTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `VideoLibraryTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `WorkbenchStateTest.kt` (5), `FlightTrackerEngineTest.kt` (4), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), `GzipFileThrowDetailStoreTest.kt` (2), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
+`PostureAnalyzerTest.kt` (11), `SkeletonOverlayTest.kt` (11), `PostureAnalysisControllerTest.kt` (9), `FormattingTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `VideoLibraryTest.kt` (6), `WorkbenchStateTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `FlightTrackerEngineTest.kt` (4), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), `GzipFileThrowDetailStoreTest.kt` (2), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
 
 ### What these tests deliberately do not cover
 

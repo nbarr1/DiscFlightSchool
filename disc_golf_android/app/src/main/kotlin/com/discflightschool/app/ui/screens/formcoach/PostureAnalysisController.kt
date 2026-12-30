@@ -18,6 +18,7 @@ import com.discflightschool.core.model.ThrowSessionSummary
 import com.discflightschool.core.model.ThrowTypes
 import com.discflightschool.core.posture.AutoPhaseDetector
 import com.discflightschool.core.posture.CompositeFormTargets
+import com.discflightschool.core.posture.FormFlightInsights
 import com.discflightschool.core.posture.FormSuggestion
 import com.discflightschool.core.posture.FormSuggestions
 import com.discflightschool.core.posture.PostureMath
@@ -34,6 +35,7 @@ data class PostureAnalysisUiState(
     val players: List<String> = emptyList(),
     val deviationScore: Double? = null,
     val suggestions: List<FormSuggestion> = emptyList(),
+    val formFlightInsights: List<FormSuggestion> = emptyList(),
     val suggestionsReady: Boolean = false,
 )
 
@@ -127,10 +129,24 @@ class PostureAnalysisController(
             )
         }
 
+        val discForInsights = workbench.selectedBagDiscId
+            ?.let { bagRepository?.discById(it)?.toSnapshot() }
+            ?: throwSessionRepository?.sessionById(current.id)?.disc
+        val effectiveFlightSummaryForUi = workbench.flightSummary
+            ?: throwSessionRepository?.sessionById(current.id)?.flightSummary
+        val insights = FormFlightInsights.generate(
+            frames = current.frames,
+            phaseFrameIndices = phaseIndices,
+            throwType = workbench.throwType,
+            flightSummary = effectiveFlightSummaryForUi,
+            disc = discForInsights,
+        )
+
         _state.value = PostureAnalysisUiState(
             players = filtered,
             deviationScore = score,
             suggestions = suggestions,
+            formFlightInsights = insights,
             suggestionsReady = true,
         )
 
@@ -173,7 +189,7 @@ class PostureAnalysisController(
                     date = current.date,
                     throwType = workbench.throwType,
                     isLeftHanded = workbench.isLeftHanded,
-                    videoPath = current.videoPath,
+                    videoPath = current.videoPath.ifBlank { null },
                     trimStartMs = workbench.analysisStartMs,
                     trimEndMs = workbench.analysisEndMs,
                     disc = discSnapshot,
@@ -221,12 +237,14 @@ class PostureAnalysisController(
         workbench.flightCues = cues
         workbench.flightQuality = quality
         workbench.flightIsManualTouchUp = isManualTouchUp
+        refreshFormFlightInsights()
         persistFlightToSession()
     }
 
     /** Clear tracked flight trajectory from the workbench and persisted session. */
     fun clearFlightTracking() {
         workbench.clearFlightTracking()
+        refreshFormFlightInsights()
         persistFlightToSession()
     }
 
@@ -250,7 +268,28 @@ class PostureAnalysisController(
         if (workbench.flightPoints.isNotEmpty()) {
             recomputeFlightMetricsForSetup()
             persistFlightToSession()
+        } else {
+            refreshFormFlightInsights()
         }
+    }
+
+    private fun refreshFormFlightInsights() {
+        val current = workbench.analysis
+        if (current == null || current.isFailed || current.frames.isEmpty()) {
+            _state.update { it.copy(formFlightInsights = emptyList()) }
+            return
+        }
+        val discSnapshot = workbench.selectedBagDiscId
+            ?.let { bagRepository?.discById(it)?.toSnapshot() }
+            ?: throwSessionRepository?.sessionById(current.id)?.disc
+        val insights = FormFlightInsights.generate(
+            frames = current.frames,
+            phaseFrameIndices = workbench.phaseFrameIndices.ifEmpty { null },
+            throwType = workbench.throwType,
+            flightSummary = workbench.flightSummary,
+            disc = discSnapshot,
+        )
+        _state.update { it.copy(formFlightInsights = insights) }
     }
 
     private fun recomputeFlightMetricsForSetup() {
@@ -275,6 +314,7 @@ class PostureAnalysisController(
         )
         workbench.flightSummary = recomputed.summary
         workbench.flightCues = recomputed.cues
+        refreshFormFlightInsights()
     }
 
     private fun persistFlightToSession() {

@@ -28,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
@@ -125,6 +127,7 @@ import com.discflightschool.core.detection.DetectionCancelledException
 import com.discflightschool.core.detection.DetectionQualityFlag
 import com.discflightschool.core.detection.DetectionQualityReport
 import com.discflightschool.core.geometry.Vec2
+import com.discflightschool.core.model.DiscSnapshot
 import com.discflightschool.core.model.FlightSummary
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.ThrowTypes
@@ -132,6 +135,7 @@ import com.discflightschool.core.posture.AutoPhaseDetector
 import com.discflightschool.core.posture.FormSuggestion
 import com.discflightschool.core.tracking.FrameIndexing
 import com.discflightschool.core.tracking.TrackerSeedPoint
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -158,13 +162,16 @@ fun PostureAnalysisScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val videoPath = workbench.formVideoPath
-    if (videoPath == null) {
-        Scaffold(topBar = { AppTopBar(title = "Form analysis", onBack = onBack) }) { padding ->
+    val rawVideoPath = workbench.formVideoPath
+    val playableVideoPath = remember(rawVideoPath) {
+        rawVideoPath?.takeIf { it.isNotBlank() && File(it).isFile }
+    }
+    if (playableVideoPath == null && workbench.analysis == null) {
+        Scaffold(topBar = { AppTopBar(title = "Throw review", onBack = onBack) }) { padding ->
             EmptyState(
                 icon = Icons.AutoMirrored.Filled.CompareArrows,
                 title = "No video selected",
-                message = "Pick or record a form video to start an analysis.",
+                message = "Pick or record a throw video to start an analysis.",
                 modifier = Modifier.padding(padding),
             ) {
                 Button(onClick = onBack) { Text("Go back") }
@@ -193,7 +200,7 @@ fun PostureAnalysisScreen(
     val activeBagDiscs = remember(allBagDiscs) { allBagDiscs.filter { it.inBag } }
     val unifiedSessions by container.throwSessionRepository.sessions.collectAsStateWithLifecycle()
 
-    var isAnalyzing by remember { mutableStateOf(workbench.analysis == null) }
+    var isAnalyzing by remember { mutableStateOf(workbench.analysis == null && playableVideoPath != null) }
     var analysisProgress by remember { mutableFloatStateOf(0f) }
     var showSkeleton by remember { mutableStateOf(true) }
     var showThresholds by remember { mutableStateOf(true) }
@@ -218,8 +225,8 @@ fun PostureAnalysisScreen(
         onDispose { flightTrackingJob?.cancel() }
     }
 
-    val player = rememberVideoPlayer(videoPath)
-    val playback = rememberPlaybackState(player)
+    val player = if (playableVideoPath != null) rememberVideoPlayer(playableVideoPath) else null
+    val playback = if (player != null) rememberPlaybackState(player) else null
     val analysis = workbench.analysis
 
     val startMs = workbench.analysisStartMs
@@ -228,16 +235,16 @@ fun PostureAnalysisScreen(
         order.mapNotNull { phase -> workbench.phaseFrameIndices[phase]?.let { phase to it } }
     }
 
-    LaunchedEffect(videoPath, workbench.analysis == null) {
+    LaunchedEffect(playableVideoPath, workbench.analysis == null) {
         container.knowledgeBaseRepository.load()
 
-        if (workbench.analysis == null) {
+        if (workbench.analysis == null && playableVideoPath != null) {
             isAnalyzing = true
             analysisProgress = 0f
             val hasManualTrim = workbench.analysisEndMs > workbench.analysisStartMs
             if (hasManualTrim) {
                 val result = container.postureAnalyzer.analyzeForm(
-                    videoPath = videoPath,
+                    videoPath = playableVideoPath,
                     cacheDir = context.cacheDir,
                     startMs = workbench.analysisStartMs,
                     endMs = workbench.analysisEndMs,
@@ -254,9 +261,9 @@ fun PostureAnalysisScreen(
                     ).phaseFrameIndices
                 }
             } else {
-                val durationMs = container.frameExtractor.durationMs(videoPath)
+                val durationMs = container.frameExtractor.durationMs(playableVideoPath)
                 val autoResult = container.postureAnalyzer.analyzeFormAuto(
-                    videoPath = videoPath,
+                    videoPath = playableVideoPath,
                     cacheDir = context.cacheDir,
                     throwType = workbench.throwType,
                     isLeftHanded = workbench.isLeftHanded,
@@ -272,16 +279,18 @@ fun PostureAnalysisScreen(
             isAnalyzing = false
             controller.refreshDerived(persistHistory = true)
         } else {
-            controller.refreshDerived(persistHistory = true)
+            controller.refreshDerived(persistHistory = playableVideoPath != null)
         }
     }
 
-    // Keep the skeleton in step with playback.
-    LaunchedEffect(playback.positionMs, analysis, startMs) {
+    // Keep the skeleton in step with playback when a video is loaded.
+    val livePositionMs = playback?.positionMs ?: (startMs + currentFrame * FrameExtractor.POSE_INTERVAL_MS)
+    LaunchedEffect(playback?.positionMs, analysis, startMs) {
+        val pos = playback?.positionMs ?: return@LaunchedEffect
         val frames = analysis?.frames ?: return@LaunchedEffect
         if (frames.isEmpty()) return@LaunchedEffect
-        if (playback.positionMs < startMs) return@LaunchedEffect
-        val frame = ((playback.positionMs - startMs) / FrameExtractor.POSE_INTERVAL_MS)
+        if (pos < startMs) return@LaunchedEffect
+        val frame = ((pos - startMs) / FrameExtractor.POSE_INTERVAL_MS)
             .toInt()
             .coerceIn(0, frames.size - 1)
         if (frame != currentFrame) currentFrame = frame
@@ -291,7 +300,7 @@ fun PostureAnalysisScreen(
         val frames = analysis?.frames ?: return
         val clamped = frame.coerceIn(0, (frames.size - 1).coerceAtLeast(0))
         currentFrame = clamped
-        player.seekTo(startMs + clamped * FrameExtractor.POSE_INTERVAL_MS)
+        player?.seekTo(startMs + clamped * FrameExtractor.POSE_INTERVAL_MS)
     }
 
     // Land directly on the power pocket (or first analyzed frame) so the user
@@ -311,7 +320,7 @@ fun PostureAnalysisScreen(
 
     Scaffold(
         topBar = {
-            AppTopBar(title = "Form analysis", onBack = onBack) {
+            AppTopBar(title = "Throw review", onBack = onBack) {
                 if (hasValidAnalysis) {
                     IconButton(onClick = { showSkeleton = !showSkeleton }) {
                         Icon(
@@ -352,7 +361,10 @@ fun PostureAnalysisScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                CircularProgressIndicator(progress = { analysisProgress })
+                CircularProgressIndicator(
+                    progress = { analysisProgress },
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
                 Spacer(Modifier.height(16.dp))
                 Text(
                     "Analyzing your throw...",
@@ -374,7 +386,7 @@ fun PostureAnalysisScreen(
             EmptyState(
                 icon = Icons.AutoMirrored.Filled.CompareArrows,
                 title = "No analysis available",
-                message = "Analyze a form video to inspect your joint angles and coaching cues.",
+                message = "Analyze a throw video to inspect your joint angles, flight curve, and coaching cues.",
                 modifier = Modifier.padding(padding),
             ) {
                 Button(onClick = onBack) { Text("Go back") }
@@ -427,6 +439,7 @@ fun PostureAnalysisScreen(
         val hasFlightTrack = workbench.flightPoints.size >= 2
 
         fun launchAutomaticFlightTracking() {
+            val activeVideo = playableVideoPath ?: return
             flightTrackingJob?.cancel()
             touchUpActive = false
             isTrackingFlight = true
@@ -439,9 +452,9 @@ fun PostureAnalysisScreen(
                         isLeftHanded = workbench.isLeftHanded,
                         analysisStartMs = startMs,
                     )
-                    val endMs = playback.durationMs.takeIf { it > 0L }
+                    val endMs = playback?.durationMs?.takeIf { it > 0L }
                     val output = container.flightTrackerEngine.trackFlight(
-                        videoPath = videoPath,
+                        videoPath = activeVideo,
                         throwType = workbench.throwType,
                         isLeftHanded = workbench.isLeftHanded,
                         releaseSeed = releaseSeed,
@@ -488,78 +501,129 @@ fun PostureAnalysisScreen(
         ) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stageHeight = min(maxWidth * (16f / 9f), maxVideoHeight)
-                VideoStage(
-                    player = player,
-                    errorMessage = playback.errorMessage,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(stageHeight),
-                ) {
-                    val frame = analysis.frames.getOrNull(currentFrame)
-                    val withinAnalysis = analysis.frames.isNotEmpty() &&
-                        playback.positionMs in startMs..endBoundMs
-                    if (
-                        overlayMode != OverlayMode.FLIGHT &&
-                        showSkeleton &&
-                        withinAnalysis &&
-                        frame != null &&
-                        frame.keyPoints.isNotEmpty()
-                    ) {
-                        SkeletonCanvas(
-                            frame = frame,
-                            isLeftHanded = workbench.isLeftHanded,
-                            throwType = workbench.throwType,
-                            targetAngles = targetAngles,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                val frame = analysis.frames.getOrNull(currentFrame)
+                val withinAnalysis = analysis.frames.isNotEmpty() &&
+                    livePositionMs in startMs..endBoundMs
 
-                    if (
-                        (overlayMode != OverlayMode.FORM && workbench.flightPoints.isNotEmpty()) ||
-                        touchUpActive
+                if (player != null && playback != null && playableVideoPath != null) {
+                    VideoStage(
+                        player = player,
+                        errorMessage = playback.errorMessage,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(stageHeight),
                     ) {
-                        val markers = if (touchUpActive) {
-                            workbench.flightTouchUpSeeds.map { Vec2(it.x, it.y) }
-                        } else {
-                            emptyList()
+                        if (
+                            overlayMode != OverlayMode.FLIGHT &&
+                            showSkeleton &&
+                            withinAnalysis &&
+                            frame != null &&
+                            frame.keyPoints.isNotEmpty()
+                        ) {
+                            SkeletonCanvas(
+                                frame = frame,
+                                isLeftHanded = workbench.isLeftHanded,
+                                throwType = workbench.throwType,
+                                targetAngles = targetAngles,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
-                        FlightTrackOverlay(
-                            points = workbench.flightPoints,
-                            currentPositionMs = playback.positionMs,
-                            showTrail = workbench.flightPoints.size >= 2 && overlayMode != OverlayMode.FORM,
-                            showCurrentDisc = workbench.flightPoints.isNotEmpty() && overlayMode != OverlayMode.FORM,
-                            showFullTrail = showFullFlightTrail || touchUpActive,
-                            keyframeMarkers = markers,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
 
-                    if (touchUpActive) {
-                        Box(
+                        if (
+                            (overlayMode != OverlayMode.FORM && workbench.flightPoints.isNotEmpty()) ||
+                            touchUpActive
+                        ) {
+                            val markers = if (touchUpActive) {
+                                workbench.flightTouchUpSeeds.map { Vec2(it.x, it.y) }
+                            } else {
+                                emptyList()
+                            }
+                            FlightTrackOverlay(
+                                points = workbench.flightPoints,
+                                currentPositionMs = playback.positionMs,
+                                showTrail = workbench.flightPoints.size >= 2 && overlayMode != OverlayMode.FORM,
+                                showCurrentDisc = workbench.flightPoints.isNotEmpty() && overlayMode != OverlayMode.FORM,
+                                showFullTrail = showFullFlightTrail || touchUpActive,
+                                keyframeMarkers = markers,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        if (touchUpActive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(startMs) {
+                                        detectTapGestures { offset ->
+                                            if (size.width <= 0 || size.height <= 0) return@detectTapGestures
+                                            val nx = (offset.x / size.width.toFloat()).toDouble().coerceIn(0.0, 1.0)
+                                            val ny = (offset.y / size.height.toFloat()).toDouble().coerceIn(0.0, 1.0)
+                                            val fIdx = FrameIndexing.frameIndexAt(
+                                                positionMs = playback.positionMs,
+                                                trimStartMs = startMs,
+                                                fps = FlightTrackerEngine.DEFAULT_TRACK_FPS,
+                                            ).coerceAtLeast(0)
+                                            val updated = workbench.flightTouchUpSeeds
+                                                .filterNot { it.frameIndex == fIdx } +
+                                                TrackerSeedPoint(frameIndex = fIdx, x = nx, y = ny)
+                                            workbench.flightTouchUpSeeds = updated.sortedBy { it.frameIndex }
+                                        }
+                                    },
+                            )
+                        }
+                    }
+                } else {
+                    // Video-less Saved Replay Stage: preserves skeleton + flight tracer
+                    // cleanly even after the user deletes the underlying .mp4 to free space.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(stageHeight)
+                            .background(Color.Black),
+                    ) {
+                        if (
+                            overlayMode != OverlayMode.FLIGHT &&
+                            showSkeleton &&
+                            frame != null &&
+                            frame.keyPoints.isNotEmpty()
+                        ) {
+                            SkeletonCanvas(
+                                frame = frame,
+                                isLeftHanded = workbench.isLeftHanded,
+                                throwType = workbench.throwType,
+                                targetAngles = targetAngles,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        if (overlayMode != OverlayMode.FORM && workbench.flightPoints.isNotEmpty()) {
+                            FlightTrackOverlay(
+                                points = workbench.flightPoints,
+                                currentPositionMs = livePositionMs,
+                                showTrail = workbench.flightPoints.size >= 2,
+                                showCurrentDisc = true,
+                                showFullTrail = true,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(startMs) {
-                                    detectTapGestures { offset ->
-                                        if (size.width <= 0 || size.height <= 0) return@detectTapGestures
-                                        val nx = (offset.x / size.width.toFloat()).toDouble().coerceIn(0.0, 1.0)
-                                        val ny = (offset.y / size.height.toFloat()).toDouble().coerceIn(0.0, 1.0)
-                                        val fIdx = FrameIndexing.frameIndexAt(
-                                            positionMs = playback.positionMs,
-                                            trimStartMs = startMs,
-                                            fps = FlightTrackerEngine.DEFAULT_TRACK_FPS,
-                                        ).coerceAtLeast(0)
-                                        val updated = workbench.flightTouchUpSeeds
-                                            .filterNot { it.frameIndex == fIdx } +
-                                            TrackerSeedPoint(frameIndex = fIdx, x = nx, y = ny)
-                                        workbench.flightTouchUpSeeds = updated.sortedBy { it.frameIndex }
-                                    }
-                                },
-                        )
+                                .align(Alignment.TopCenter)
+                                .padding(top = 10.dp),
+                        ) {
+                            Text(
+                                "Original video removed · showing saved analytics",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }
 
-            if (touchUpActive) {
+            if (touchUpActive && playableVideoPath != null) {
                 TouchUpControlBar(
                     seedCount = workbench.flightTouchUpSeeds.size,
                     onUndo = {
@@ -573,7 +637,7 @@ fun PostureAnalysisScreen(
                             val releaseMs = releaseIdx?.takeIf { it in analysis.frames.indices }
                                 ?.let { startMs + analysis.frames[it].timestampMs }
                             val output = container.flightTrackerEngine.buildFromKeyframes(
-                                videoPath = videoPath,
+                                videoPath = playableVideoPath,
                                 keyframes = workbench.flightTouchUpSeeds,
                                 trimStartMs = startMs,
                                 throwType = workbench.throwType,
@@ -620,11 +684,13 @@ fun PostureAnalysisScreen(
                             }
                         }
                     }
-                    FilterChip(
-                        selected = showFullFlightTrail,
-                        onClick = { showFullFlightTrail = !showFullFlightTrail },
-                        label = { Text("Full arc", style = MaterialTheme.typography.labelSmall) },
-                    )
+                    if (playableVideoPath != null) {
+                        FilterChip(
+                            selected = showFullFlightTrail,
+                            onClick = { showFullFlightTrail = !showFullFlightTrail },
+                            label = { Text("Full arc", style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
                 }
             }
 
@@ -640,7 +706,7 @@ fun PostureAnalysisScreen(
                         FilterChip(
                             selected = currentFrame == frameIdx,
                             onClick = {
-                                player.pause()
+                                player?.pause()
                                 seekToFrame(frameIdx)
                             },
                             label = { Text(Formatting.phaseLabel(phaseName)) },
@@ -649,16 +715,30 @@ fun PostureAnalysisScreen(
                 }
             }
 
-            PlaybackControls(
-                positionMs = playback.positionMs,
-                durationMs = playback.durationMs,
-                isPlaying = playback.isPlaying,
-                frameLabel = "Frame ${currentFrame + 1} / ${analysis.frames.size}",
-                onStepBack = { seekToFrame(currentFrame - 1) },
-                onStepForward = { seekToFrame(currentFrame + 1) },
-                onPlayPause = { if (playback.isPlaying) player.pause() else player.play() },
-                onSeek = { player.seekTo(it) },
-            )
+            if (player != null && playback != null) {
+                PlaybackControls(
+                    positionMs = playback.positionMs,
+                    durationMs = playback.durationMs,
+                    isPlaying = playback.isPlaying,
+                    frameLabel = "Frame ${currentFrame + 1} / ${analysis.frames.size}",
+                    onStepBack = { seekToFrame(currentFrame - 1) },
+                    onStepForward = { seekToFrame(currentFrame + 1) },
+                    onPlayPause = { if (playback.isPlaying) player.pause() else player.play() },
+                    onSeek = { player.seekTo(it) },
+                )
+            } else {
+                SavedReplayScrubber(
+                    currentFrame = currentFrame,
+                    totalFrames = analysis.frames.size,
+                    onStepBack = { seekToFrame(currentFrame - 1) },
+                    onStepForward = { seekToFrame(currentFrame + 1) },
+                    onSelectFrame = { seekToFrame(it) },
+                )
+            }
+
+            if (currentDiscSnapshot != null) {
+                DiscThrownStrip(disc = currentDiscSnapshot)
+            }
 
             ScoreCard(
                 score = uiState.deviationScore,
@@ -670,6 +750,15 @@ fun PostureAnalysisScreen(
             val knownArticleIds = remember(kbContent) {
                 kbContent.articles.map { it.id }.toSet()
             }
+
+            if (uiState.formFlightInsights.isNotEmpty()) {
+                FormFlightInsightsCard(
+                    insights = uiState.formFlightInsights,
+                    knownArticleIds = knownArticleIds,
+                    onOpenArticle = onOpenArticle,
+                )
+            }
+
             Suggestions(
                 suggestions = uiState.suggestions,
                 ready = uiState.suggestionsReady,
@@ -701,6 +790,7 @@ fun PostureAnalysisScreen(
                 isManualTouchUp = workbench.flightIsManualTouchUp,
                 isTracking = isTrackingFlight,
                 progress = flightProgress,
+                canTrackVideo = playableVideoPath != null,
                 knownArticleIds = knownArticleIds,
                 onTrackFlight = { launchAutomaticFlightTracking() },
                 onCancelTracking = {
@@ -708,7 +798,7 @@ fun PostureAnalysisScreen(
                     isTrackingFlight = false
                 },
                 onStartTouchUp = {
-                    player.pause()
+                    player?.pause()
                     val releaseIdx = workbench.phaseFrameIndices["release"]
                     if (releaseIdx != null) seekToFrame(releaseIdx)
                     touchUpActive = true
@@ -898,21 +988,23 @@ fun PostureAnalysisScreen(
                 onToggle = { showFineTune = !showFineTune },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onOpenTrim,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.ContentCut, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Adjust throw window (trim)")
-                    }
-                    OutlinedButton(
-                        onClick = onOpenPhaseSelector,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Flag, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Adjust phase frames")
+                    if (playableVideoPath != null) {
+                        OutlinedButton(
+                            onClick = onOpenTrim,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.ContentCut, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Adjust throw window (trim)")
+                        }
+                        OutlinedButton(
+                            onClick = onOpenPhaseSelector,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.Flag, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Adjust phase frames")
+                        }
                     }
                     OutlinedButton(
                         onClick = {
@@ -927,13 +1019,15 @@ fun PostureAnalysisScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Re-run auto phase detection")
                     }
-                    OutlinedButton(
-                        onClick = { onOpenPoseCorrection(currentFrame) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Edit, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Correct pose landmarks by hand")
+                    if (playableVideoPath != null) {
+                        OutlinedButton(
+                            onClick = { onOpenPoseCorrection(currentFrame) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Correct pose landmarks by hand")
+                        }
                     }
                 }
             }
@@ -1542,6 +1636,7 @@ private fun FlightTrackingCard(
     isManualTouchUp: Boolean,
     isTracking: Boolean,
     progress: Float,
+    canTrackVideo: Boolean,
     knownArticleIds: Set<String>,
     onTrackFlight: () -> Unit,
     onCancelTracking: () -> Unit,
@@ -1549,6 +1644,9 @@ private fun FlightTrackingCard(
     onClearFlight: () -> Unit,
     onOpenArticle: (String) -> Unit,
 ) {
+    if (!canTrackVideo && (summary == null || summary.pointCount < 2)) {
+        return
+    }
     SectionCard(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         title = "Disc flight tracking",
@@ -1645,7 +1743,7 @@ private fun FlightTrackingCard(
                 )
             }
 
-            if (quality != null && quality.isLow && !isManualTouchUp) {
+            if (quality != null && quality.isLow && !isManualTouchUp && canTrackVideo) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1718,42 +1816,184 @@ private fun FlightTrackingCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onTrackFlight,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            if (canTrackVideo) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    OutlinedButton(
+                        onClick = onTrackFlight,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Re-track", style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = onStartTouchUp,
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.TouchApp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Touch up", style = MaterialTheme.typography.labelMedium)
+                    }
+                    IconButton(onClick = onClearFlight) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Clear flight track",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedReplayScrubber(
+    currentFrame: Int,
+    totalFrames: Int,
+    onStepBack: () -> Unit,
+    onStepForward: () -> Unit,
+    onSelectFrame: (Int) -> Unit,
+) {
+    val maxIdx = (totalFrames - 1).coerceAtLeast(1).toFloat()
+    val clamped = currentFrame.toFloat().coerceIn(0f, maxIdx)
+    val sliderState = remember(maxIdx) { SliderState(clamped, 0, 0f..maxIdx) }
+    LaunchedEffect(clamped, sliderState) {
+        if (sliderState.value != clamped) sliderState.value = clamped
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color.Black.copy(alpha = 0.85f))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onStepBack) {
+                Icon(
+                    Icons.Default.SkipPrevious,
+                    contentDescription = "Previous saved frame",
+                    tint = Color.White,
+                )
+            }
+            Slider(
+                state = sliderState,
+                onValueChange = { value ->
+                    sliderState.value = value
+                    onSelectFrame(value.toInt())
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = "Saved frame ${currentFrame + 1} of $totalFrames"
+                    },
+            )
+            IconButton(onClick = onStepForward) {
+                Icon(
+                    Icons.Default.SkipNext,
+                    contentDescription = "Next saved frame",
+                    tint = Color.White,
+                )
+            }
+        }
+        Text(
+            "Saved frame ${currentFrame + 1} / $totalFrames",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun DiscThrownStrip(disc: DiscSnapshot) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                Icons.Default.Album,
+                contentDescription = null,
+                tint = AppColors.Info,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    disc.labelWithPlastic,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "${disc.category} · ${disc.flightNumbersLabel} · ${disc.stabilityLabel}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormFlightInsightsCard(
+    insights: List<FormSuggestion>,
+    knownArticleIds: Set<String>,
+    onOpenArticle: (String) -> Unit,
+) {
+    SectionCard(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        title = "How your form shaped this flight",
+        accent = AppColors.Accent,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            insights.forEach { insight ->
+                Row(verticalAlignment = Alignment.Top) {
                     Icon(
-                        Icons.Default.Refresh,
+                        Icons.Default.AutoAwesome,
                         contentDescription = null,
+                        tint = AppColors.Accent,
                         modifier = Modifier.size(16.dp),
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Re-track", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.width(8.dp))
+                    Text(insight.text, style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedButton(
-                    onClick = onStartTouchUp,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        Icons.Default.TouchApp,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("Touch up", style = MaterialTheme.typography.labelMedium)
-                }
-                IconButton(onClick = onClearFlight) {
-                    Icon(
-                        Icons.Default.DeleteOutline,
-                        contentDescription = "Clear flight track",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val articleId = insight.kbArticleId
+                if (articleId != null && articleId in knownArticleIds) {
+                    TextButton(
+                        onClick = { onOpenArticle(articleId) },
+                        modifier = Modifier.padding(start = 12.dp),
+                    ) {
+                        Text(
+                            if (articleId.startsWith("drill_")) "Practice drill" else "Learn more",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }

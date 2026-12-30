@@ -157,4 +157,64 @@ class WorkbenchStateTest {
         assertEquals(-1, workbench.verificationIndex)
         assertNull(store.getString(WorkbenchState.DRAFT_KEY))
     }
+
+    @Test
+    fun `loadSavedSession restores form frames, phases, flight points, and cues even when video was deleted`() {
+        val workbench = WorkbenchState(InMemoryKeyValueStore())
+        val summary = com.discflightschool.core.model.ThrowSessionSummary(
+            id = "saved-99",
+            date = java.time.Instant.parse("2026-07-10T18:00:00Z"),
+            throwType = ThrowTypes.BACKHAND,
+            isLeftHanded = false,
+            videoPath = null, // Video deleted to free space
+            trimStartMs = 1_000L,
+            trimEndMs = 3_000L,
+            disc = com.discflightschool.core.model.DiscSnapshot(
+                bagDiscId = "bag-1",
+                brand = "Discraft",
+                mold = "Buzzz",
+                category = com.discflightschool.core.model.DiscCategories.MIDRANGE,
+                speed = 5.0,
+                glide = 4.0,
+                turn = -1.0,
+                fade = 1.0,
+            ),
+            formScore = 86.5,
+            frameCount = 5,
+            flightSummary = com.discflightschool.core.model.FlightSummary(
+                hangTimeSeconds = 3.1,
+                flightCurve = com.discflightschool.core.detection.FlightCurves.S_CURVE,
+                pointCount = 6,
+            ),
+            hasDetail = true,
+        )
+        val detail = com.discflightschool.core.model.ThrowSessionDetail(
+            id = "saved-99",
+            phaseFrameIndices = mapOf("reach_back" to 0, "plant" to 1, "power_pocket" to 2, "release" to 3, "follow_through" to 4),
+            formFrames = (0 until 5).map { idx ->
+                com.discflightschool.core.model.FormFrame(
+                    timestampMs = idx * 50L,
+                    angles = mapOf("rightElbowAngle" to 92.0),
+                )
+            },
+            flightPoints = listOf(
+                com.discflightschool.core.model.FlightTrackPoint(1_150L, 0.50, 0.68),
+                com.discflightschool.core.model.FlightTrackPoint(1_450L, 0.55, 0.56),
+                com.discflightschool.core.model.FlightTrackPoint(1_750L, 0.60, 0.46),
+                com.discflightschool.core.model.FlightTrackPoint(2_050L, 0.62, 0.44),
+                com.discflightschool.core.model.FlightTrackPoint(2_350L, 0.56, 0.52),
+                com.discflightschool.core.model.FlightTrackPoint(2_650L, 0.49, 0.65),
+            ),
+        )
+
+        workbench.loadSavedSession(summary, detail)
+
+        assertNull(workbench.formVideoPath)
+        assertEquals("bag-1", workbench.selectedBagDiscId)
+        assertEquals(5, workbench.analysis!!.frames.size)
+        assertEquals(3, workbench.phaseFrameIndices["release"])
+        assertEquals(6, workbench.flightPoints.size)
+        assertEquals(com.discflightschool.core.detection.FlightCurves.S_CURVE, workbench.flightSummary!!.flightCurve)
+        assertTrue(workbench.flightCues.isNotEmpty())
+    }
 }
