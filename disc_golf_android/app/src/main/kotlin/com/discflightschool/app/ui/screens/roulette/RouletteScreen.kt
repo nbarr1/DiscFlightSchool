@@ -99,10 +99,13 @@ fun RouletteScreen(
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     val activeRound by container.scoringRepository.currentRound.collectAsStateWithLifecycle()
+    val bagDiscs by container.bagRepository.discs.collectAsStateWithLifecycle()
+    val activeBagCount = remember(bagDiscs) { bagDiscs.count { it.inBag } }
 
     var result by remember { mutableStateOf<RouletteResult?>(null) }
     var isSpinning by remember { mutableStateOf(false) }
     var isPutting by remember { mutableStateOf(false) }
+    var useBag by remember { mutableStateOf(container.appPreferences.rouletteUseBag) }
     val rotation = remember { Animatable(0f) }
     val reduceMotion = rememberReduceMotion()
     val scrollState = rememberScrollState()
@@ -126,7 +129,12 @@ fun RouletteScreen(
                     animationSpec = tween(durationMillis = 2000, easing = LinearOutSlowInEasing),
                 )
             }
-            val discs = if (isPutting) DiscLists.putting else DiscLists.all
+            val discs = if (useBag && activeBagCount > 0) {
+                container.bagRepository.rouletteDiscNames(isPutting = isPutting, scoringRound = false)
+                    .ifEmpty { if (isPutting) DiscLists.putting else DiscLists.all }
+            } else {
+                if (isPutting) DiscLists.putting else DiscLists.all
+            }
             val spun = if (isPutting) {
                 RouletteResult.generatePutt(discs)
             } else {
@@ -178,14 +186,28 @@ fun RouletteScreen(
             Spacer(Modifier.height(12.dp))
 
             SectionCard {
-                ModeToggleRow(
-                    isPutting = isPutting,
-                    enabled = !isSpinning,
-                    onToggle = {
-                        isPutting = it
-                        result = null
-                    },
-                )
+                Column {
+                    ModeToggleRow(
+                        isPutting = isPutting,
+                        enabled = !isSpinning,
+                        onToggle = {
+                            isPutting = it
+                            result = null
+                        },
+                    )
+                    if (activeBagCount > 0) {
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        BagSourceToggleRow(
+                            useBag = useBag,
+                            activeBagCount = activeBagCount,
+                            enabled = !isSpinning,
+                            onToggle = {
+                                useBag = it
+                                container.appPreferences.rouletteUseBag = it
+                            },
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(24.dp))
@@ -320,6 +342,51 @@ private fun ModeToggleRow(isPutting: Boolean, enabled: Boolean, onToggle: (Boole
             )
         }
         Switch(checked = isPutting, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun BagSourceToggleRow(
+    useBag: Boolean,
+    activeBagCount: Int,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = useBag,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onToggle,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Album,
+            contentDescription = null,
+            tint = if (useBag) AppColors.Good else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.size(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (useBag) "Use discs from My Bag" else "Use built-in disc list",
+                fontWeight = FontWeight.Bold,
+                color = if (useBag) AppColors.Good else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = if (useBag) {
+                    val discWord = if (activeBagCount == 1) "disc" else "discs"
+                    "Spinning from your $activeBagCount active bag $discWord"
+                } else {
+                    "Switch on to spin from your own bag"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = useBag, onCheckedChange = null, enabled = enabled)
     }
 }
 

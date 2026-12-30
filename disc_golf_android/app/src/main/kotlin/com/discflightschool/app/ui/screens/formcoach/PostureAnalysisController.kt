@@ -4,9 +4,13 @@ import com.discflightschool.app.ui.WorkbenchState
 import com.discflightschool.app.ui.components.PhaseMarker
 import com.discflightschool.app.video.FrameExtractor
 import com.discflightschool.core.baseline.ProBaselineDatabase
+import com.discflightschool.core.data.BagRepository
 import com.discflightschool.core.data.FormHistoryRepository
+import com.discflightschool.core.data.ThrowSessionRepository
 import com.discflightschool.core.model.FormFrame
 import com.discflightschool.core.model.FormSessionRecord
+import com.discflightschool.core.model.ThrowSessionDetail
+import com.discflightschool.core.model.ThrowSessionSummary
 import com.discflightschool.core.model.ThrowTypes
 import com.discflightschool.core.posture.FormSuggestion
 import com.discflightschool.core.posture.FormSuggestions
@@ -31,12 +35,15 @@ data class PostureAnalysisUiState(
  * Pure-Kotlin state controller for the posture analysis screen.
  *
  * Owns pro filtering, throw-type phase remapping, deviation score & coaching
- * cue derivation, and idempotent [FormHistoryRepository.upsertSession] writes
- * (preserving any user-entered throw distance).
+ * cue derivation, and idempotent session persistence across both
+ * [FormHistoryRepository] and the unified [ThrowSessionRepository] (including
+ * lazy per-throw detail blobs and disc snapshots).
  */
 class PostureAnalysisController(
     private val workbench: WorkbenchState,
     private val formHistoryRepository: FormHistoryRepository,
+    private val throwSessionRepository: ThrowSessionRepository? = null,
+    private val bagRepository: BagRepository? = null,
     private val loadDatabase: suspend () -> ProBaselineDatabase?,
 ) {
     private val _state = MutableStateFlow(PostureAnalysisUiState())
@@ -104,9 +111,16 @@ class PostureAnalysisController(
         )
 
         if (persistHistory) {
-            val existingDistance = formHistoryRepository.sessions.value
-                .firstOrNull { it.id == current.id }
-                ?.distanceFeet
+            val avgAngles = PostureMath.averageAngles(current.frames)
+            val existingUnified = throwSessionRepository?.sessionById(current.id)
+            val existingDistance = existingUnified?.distanceFeet
+                ?: formHistoryRepository.sessions.value
+                    .firstOrNull { it.id == current.id }
+                    ?.distanceFeet
+            val discSnapshot = workbench.selectedBagDiscId
+                ?.let { bagRepository?.discById(it)?.toSnapshot() }
+                ?: existingUnified?.disc
+
             formHistoryRepository.upsertSession(
                 FormSessionRecord(
                     id = current.id,
@@ -115,8 +129,33 @@ class PostureAnalysisController(
                     throwType = workbench.throwType,
                     proPlayer = workbench.proPlayer,
                     frameCount = current.frames.size,
-                    avgAngles = PostureMath.averageAngles(current.frames),
+                    avgAngles = avgAngles,
                     distanceFeet = existingDistance,
+                ),
+            )
+
+            throwSessionRepository?.upsertSession(
+                summary = ThrowSessionSummary(
+                    id = current.id,
+                    date = current.date,
+                    throwType = workbench.throwType,
+                    isLeftHanded = workbench.isLeftHanded,
+                    videoPath = current.videoPath,
+                    trimStartMs = workbench.analysisStartMs,
+                    trimEndMs = workbench.analysisEndMs,
+                    disc = discSnapshot,
+                    proPlayer = workbench.proPlayer,
+                    formScore = score,
+                    frameCount = current.frames.size,
+                    avgAngles = avgAngles,
+                    distanceFeet = existingDistance,
+                    flightSummary = existingUnified?.flightSummary,
+                    hasDetail = true,
+                ),
+                detail = ThrowSessionDetail(
+                    id = current.id,
+                    phaseFrameIndices = workbench.phaseFrameIndices.toMap(),
+                    formFrames = current.frames,
                 ),
             )
         }
@@ -130,6 +169,14 @@ class PostureAnalysisController(
     suspend fun selectThrowType(newThrowType: String) {
         workbench.setThrowTypeWithPhaseRemap(newThrowType)
         refreshDerived(persistHistory = true)
+    }
+
+    /** Attach, change, or clear the thrown disc for the current session. */
+    fun selectDisc(bagDiscId: String?) {
+        workbench.selectedBagDiscId = bagDiscId
+        val sessionId = workbench.analysis?.takeIf { !it.isFailed }?.id ?: return
+        val snapshot = bagDiscId?.let { bagRepository?.discById(it)?.toSnapshot() }
+        throwSessionRepository?.setDisc(sessionId, snapshot)
     }
 
     fun startVerificationIfNeeded() {
@@ -160,7 +207,9 @@ class PostureAnalysisController(
         if (feet != null && (!feet.isFinite() || feet < MIN_DISTANCE_FEET || feet > MAX_DISTANCE_FEET)) {
             return false
         }
-        return formHistoryRepository.setDistance(sessionId, feet)
+        val legacySaved = formHistoryRepository.setDistance(sessionId, feet)
+        val unifiedSaved = throwSessionRepository?.setDistance(sessionId, feet) ?: false
+        return legacySaved || unifiedSaved
     }
 
     companion object {

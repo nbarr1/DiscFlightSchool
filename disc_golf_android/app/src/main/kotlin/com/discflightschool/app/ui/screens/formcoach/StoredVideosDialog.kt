@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.discflightschool.app.data.VideoLibrary
 import com.discflightschool.app.ui.WorkbenchState
 import com.discflightschool.app.ui.theme.AppColors
+import com.discflightschool.core.data.ThrowSessionRepository
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,7 @@ internal fun formatVideoSize(bytes: Long): String {
 internal fun StoredVideosDialog(
     videoLibrary: VideoLibrary,
     workbench: WorkbenchState,
+    throwSessionRepository: ThrowSessionRepository? = null,
     onChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -135,6 +137,7 @@ internal fun StoredVideosDialog(
                                                 videoLibrary.deleteVideo(file.absolutePath)
                                             }
                                             if (deleted) {
+                                                throwSessionRepository?.clearVideoPath(file.absolutePath)
                                                 val activePath = workbench.formVideoPath
                                                 if (activePath != null &&
                                                     (activePath == file.absolutePath || !File(activePath).isFile)
@@ -184,8 +187,10 @@ internal fun StoredVideosDialog(
                 TextButton(
                     onClick = {
                         confirmDeleteAll = false
+                        val deletedPaths = files.map { it.absolutePath }
                         scope.launch {
                             videoLibrary.deleteAllVideos()
+                            deletedPaths.forEach { throwSessionRepository?.clearVideoPath(it) }
                             val activePath = workbench.formVideoPath
                             if (activePath != null && !File(activePath).isFile) {
                                 workbench.clearFormSession()

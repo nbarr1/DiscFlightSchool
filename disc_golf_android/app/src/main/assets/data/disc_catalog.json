@@ -1,0 +1,3565 @@
+{
+  "version": 1,
+  "discs": [
+    {
+      "id": "axiom-pitch",
+      "brand": "Axiom",
+      "mold": "Pitch",
+      "category": "Putter",
+      "speed": 1.0,
+      "glide": 7.0,
+      "turn": -0.5,
+      "fade": 0.0
+    },
+    {
+      "id": "axiom-pixel",
+      "brand": "Axiom",
+      "mold": "Pixel",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 0.5
+    },
+    {
+      "id": "axiom-envy",
+      "brand": "Axiom",
+      "mold": "Envy",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "axiom-proxy",
+      "brand": "Axiom",
+      "mold": "Proxy",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": -1.0,
+      "fade": 0.5
+    },
+    {
+      "id": "axiom-tempo",
+      "brand": "Axiom",
+      "mold": "Tempo",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.5
+    },
+    {
+      "id": "axiom-hex",
+      "brand": "Axiom",
+      "mold": "Hex",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "axiom-paradox",
+      "brand": "Axiom",
+      "mold": "Paradox",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": -4.0,
+      "fade": 0.0
+    },
+    {
+      "id": "axiom-pyro",
+      "brand": "Axiom",
+      "mold": "Pyro",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.5
+    },
+    {
+      "id": "axiom-crave",
+      "brand": "Axiom",
+      "mold": "Crave",
+      "category": "Fairway Driver",
+      "speed": 6.5,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "axiom-rhythm",
+      "brand": "Axiom",
+      "mold": "Rhythm",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "axiom-trance",
+      "brand": "Axiom",
+      "mold": "Trance",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "axiom-fireball",
+      "brand": "Axiom",
+      "mold": "Fireball",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.5,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "axiom-insanity",
+      "brand": "Axiom",
+      "mold": "Insanity",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.5
+    },
+    {
+      "id": "axiom-virus",
+      "brand": "Axiom",
+      "mold": "Virus",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -3.5,
+      "fade": 1.0
+    },
+    {
+      "id": "axiom-wrath",
+      "brand": "Axiom",
+      "mold": "Wrath",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.5,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "axiom-defy",
+      "brand": "Axiom",
+      "mold": "Defy",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "axiom-vanish",
+      "brand": "Axiom",
+      "mold": "Vanish",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 2.0
+    },
+    {
+      "id": "axiom-time-lapse",
+      "brand": "Axiom",
+      "mold": "Time-Lapse",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "axiom-mayhem",
+      "brand": "Axiom",
+      "mold": "Mayhem",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -1.5,
+      "fade": 2.0
+    },
+    {
+      "id": "axiom-tenacity",
+      "brand": "Axiom",
+      "mold": "Tenacity",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -2.5,
+      "fade": 2.0
+    },
+    {
+      "id": "axiom-delirium",
+      "brand": "Axiom",
+      "mold": "Delirium",
+      "category": "Distance Driver",
+      "speed": 14.5,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 3.0
+    },
+    {
+      "id": "clash-discs-butter",
+      "brand": "Clash Discs",
+      "mold": "Butter",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "clash-discs-popcorn",
+      "brand": "Clash Discs",
+      "mold": "Popcorn",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "clash-discs-mint",
+      "brand": "Clash Discs",
+      "mold": "Mint",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "clash-discs-peach",
+      "brand": "Clash Discs",
+      "mold": "Peach",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "clash-discs-berry",
+      "brand": "Clash Discs",
+      "mold": "Berry",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "clash-discs-mango",
+      "brand": "Clash Discs",
+      "mold": "Mango",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "clash-discs-cookie",
+      "brand": "Clash Discs",
+      "mold": "Cookie",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "clash-discs-soda",
+      "brand": "Clash Discs",
+      "mold": "Soda",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "clash-discs-lotus",
+      "brand": "Clash Discs",
+      "mold": "Lotus",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "clash-discs-spice",
+      "brand": "Clash Discs",
+      "mold": "Spice",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "clash-discs-vanilla",
+      "brand": "Clash Discs",
+      "mold": "Vanilla",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "clash-discs-salt",
+      "brand": "Clash Discs",
+      "mold": "Salt",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "clash-discs-wild-honey",
+      "brand": "Clash Discs",
+      "mold": "Wild Honey",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-link",
+      "brand": "Discmania",
+      "mold": "Link",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-p1",
+      "brand": "Discmania",
+      "mold": "P1",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 0.0
+    },
+    {
+      "id": "discmania-p2",
+      "brand": "Discmania",
+      "mold": "P2",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-rainmaker",
+      "brand": "Discmania",
+      "mold": "Rainmaker",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.5,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-logic",
+      "brand": "Discmania",
+      "mold": "Logic",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-drop",
+      "brand": "Discmania",
+      "mold": "Drop",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-tactic",
+      "brand": "Discmania",
+      "mold": "Tactic",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-md1",
+      "brand": "Discmania",
+      "mold": "MD1",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 6.0,
+      "turn": 0.0,
+      "fade": 0.0
+    },
+    {
+      "id": "discmania-md3",
+      "brand": "Discmania",
+      "mold": "MD3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-md4",
+      "brand": "Discmania",
+      "mold": "MD4",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-md5",
+      "brand": "Discmania",
+      "mold": "MD5",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "discmania-method",
+      "brand": "Discmania",
+      "mold": "Method",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-mutant",
+      "brand": "Discmania",
+      "mold": "Mutant",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "discmania-origin",
+      "brand": "Discmania",
+      "mold": "Origin",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-fd",
+      "brand": "Discmania",
+      "mold": "FD",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 6.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-fd1",
+      "brand": "Discmania",
+      "mold": "FD1",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-instinct",
+      "brand": "Discmania",
+      "mold": "Instinct",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-essence",
+      "brand": "Discmania",
+      "mold": "Essence",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-cd1",
+      "brand": "Discmania",
+      "mold": "CD1",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-fd3",
+      "brand": "Discmania",
+      "mold": "FD3",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-vanguard",
+      "brand": "Discmania",
+      "mold": "Vanguard",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-pd",
+      "brand": "Discmania",
+      "mold": "PD",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-td",
+      "brand": "Discmania",
+      "mold": "TD",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discmania-dd",
+      "brand": "Discmania",
+      "mold": "DD",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 6.0,
+      "turn": -3.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-dd1",
+      "brand": "Discmania",
+      "mold": "DD1",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-cloud-breaker",
+      "brand": "Discmania",
+      "mold": "Cloud Breaker",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-dd3",
+      "brand": "Discmania",
+      "mold": "DD3",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discmania-enigma",
+      "brand": "Discmania",
+      "mold": "Enigma",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discmania-pd2",
+      "brand": "Discmania",
+      "mold": "PD2",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "discraft-banger-gt",
+      "brand": "Discraft",
+      "mold": "Banger GT",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-challenger",
+      "brand": "Discraft",
+      "mold": "Challenger",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-magnet",
+      "brand": "Discraft",
+      "mold": "Magnet",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-roach",
+      "brand": "Discraft",
+      "mold": "Roach",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-fierce",
+      "brand": "Discraft",
+      "mold": "Fierce",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": -2.0,
+      "fade": 0.0
+    },
+    {
+      "id": "discraft-luna",
+      "brand": "Discraft",
+      "mold": "Luna",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-comet",
+      "brand": "Discraft",
+      "mold": "Comet",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-ringer",
+      "brand": "Discraft",
+      "mold": "Ringer",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-sol",
+      "brand": "Discraft",
+      "mold": "Sol",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 0.0
+    },
+    {
+      "id": "discraft-zone",
+      "brand": "Discraft",
+      "mold": "Zone",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-zone-os",
+      "brand": "Discraft",
+      "mold": "Zone OS",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 2.0,
+      "turn": 1.0,
+      "fade": 5.0
+    },
+    {
+      "id": "discraft-buzzz",
+      "brand": "Discraft",
+      "mold": "Buzzz",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-buzzz-os",
+      "brand": "Discraft",
+      "mold": "Buzzz OS",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-buzzz-ss",
+      "brand": "Discraft",
+      "mold": "Buzzz SS",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-malta",
+      "brand": "Discraft",
+      "mold": "Malta",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-meteor",
+      "brand": "Discraft",
+      "mold": "Meteor",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-swarm",
+      "brand": "Discraft",
+      "mold": "Swarm",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "discraft-wasp",
+      "brand": "Discraft",
+      "mold": "Wasp",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-athena",
+      "brand": "Discraft",
+      "mold": "Athena",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-cicada",
+      "brand": "Discraft",
+      "mold": "Cicada",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-stalker",
+      "brand": "Discraft",
+      "mold": "Stalker",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-sting",
+      "brand": "Discraft",
+      "mold": "Sting",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-mantis",
+      "brand": "Discraft",
+      "mold": "Mantis",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 4.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-passion",
+      "brand": "Discraft",
+      "mold": "Passion",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-captain-s-raptor",
+      "brand": "Discraft",
+      "mold": "Captain's Raptor",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.0,
+      "turn": 1.0,
+      "fade": 4.0
+    },
+    {
+      "id": "discraft-heat",
+      "brand": "Discraft",
+      "mold": "Heat",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 6.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-raptor",
+      "brand": "Discraft",
+      "mold": "Raptor",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-undertaker",
+      "brand": "Discraft",
+      "mold": "Undertaker",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-anax",
+      "brand": "Discraft",
+      "mold": "Anax",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 6.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-avenger-ss",
+      "brand": "Discraft",
+      "mold": "Avenger SS",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "discraft-vulture",
+      "brand": "Discraft",
+      "mold": "Vulture",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-scorch",
+      "brand": "Discraft",
+      "mold": "Scorch",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-surge",
+      "brand": "Discraft",
+      "mold": "Surge",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-force",
+      "brand": "Discraft",
+      "mold": "Force",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-hades",
+      "brand": "Discraft",
+      "mold": "Hades",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 6.0,
+      "turn": -3.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-thrasher",
+      "brand": "Discraft",
+      "mold": "Thrasher",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-zeus",
+      "brand": "Discraft",
+      "mold": "Zeus",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-crank",
+      "brand": "Discraft",
+      "mold": "Crank",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "discraft-nuke",
+      "brand": "Discraft",
+      "mold": "Nuke",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-nuke-os",
+      "brand": "Discraft",
+      "mold": "Nuke OS",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "discraft-nuke-ss",
+      "brand": "Discraft",
+      "mold": "Nuke SS",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 3.0
+    },
+    {
+      "id": "discraft-venom",
+      "brand": "Discraft",
+      "mold": "Venom",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "dynamic-discs-emac-judge",
+      "brand": "Dynamic Discs",
+      "mold": "EMac Judge",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "dynamic-discs-judge",
+      "brand": "Dynamic Discs",
+      "mold": "Judge",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "dynamic-discs-warden",
+      "brand": "Dynamic Discs",
+      "mold": "Warden",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 0.5
+    },
+    {
+      "id": "dynamic-discs-deputy",
+      "brand": "Dynamic Discs",
+      "mold": "Deputy",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": -1.5,
+      "fade": 0.0
+    },
+    {
+      "id": "dynamic-discs-slammer",
+      "brand": "Dynamic Discs",
+      "mold": "Slammer",
+      "category": "Approach",
+      "speed": 3.0,
+      "glide": 2.0,
+      "turn": 0.5,
+      "fade": 4.0
+    },
+    {
+      "id": "dynamic-discs-sockibomb-slammer",
+      "brand": "Dynamic Discs",
+      "mold": "Sockibomb Slammer",
+      "category": "Approach",
+      "speed": 3.0,
+      "glide": 1.0,
+      "turn": 0.5,
+      "fade": 4.0
+    },
+    {
+      "id": "dynamic-discs-bounty",
+      "brand": "Dynamic Discs",
+      "mold": "Bounty",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 5.0,
+      "turn": -1.5,
+      "fade": 0.5
+    },
+    {
+      "id": "dynamic-discs-emac-truth",
+      "brand": "Dynamic Discs",
+      "mold": "EMac Truth",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "dynamic-discs-justice",
+      "brand": "Dynamic Discs",
+      "mold": "Justice",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 1.0,
+      "turn": 0.5,
+      "fade": 4.0
+    },
+    {
+      "id": "dynamic-discs-truth",
+      "brand": "Dynamic Discs",
+      "mold": "Truth",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "dynamic-discs-verdict",
+      "brand": "Dynamic Discs",
+      "mold": "Verdict",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "dynamic-discs-evader",
+      "brand": "Dynamic Discs",
+      "mold": "Evader",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.5
+    },
+    {
+      "id": "dynamic-discs-maverick",
+      "brand": "Dynamic Discs",
+      "mold": "Maverick",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 4.0,
+      "turn": -1.5,
+      "fade": 2.0
+    },
+    {
+      "id": "dynamic-discs-escape",
+      "brand": "Dynamic Discs",
+      "mold": "Escape",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "dynamic-discs-felon",
+      "brand": "Dynamic Discs",
+      "mold": "Felon",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.0,
+      "turn": 0.5,
+      "fade": 4.0
+    },
+    {
+      "id": "dynamic-discs-getaway",
+      "brand": "Dynamic Discs",
+      "mold": "Getaway",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 3.0
+    },
+    {
+      "id": "dynamic-discs-vandal",
+      "brand": "Dynamic Discs",
+      "mold": "Vandal",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.5,
+      "fade": 2.0
+    },
+    {
+      "id": "dynamic-discs-enforcer",
+      "brand": "Dynamic Discs",
+      "mold": "Enforcer",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 4.0,
+      "turn": 0.5,
+      "fade": 4.0
+    },
+    {
+      "id": "dynamic-discs-trespass",
+      "brand": "Dynamic Discs",
+      "mold": "Trespass",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 3.0
+    },
+    {
+      "id": "dynamic-discs-captain",
+      "brand": "Dynamic Discs",
+      "mold": "Captain",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "dynamic-discs-raider",
+      "brand": "Dynamic Discs",
+      "mold": "Raider",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 3.0
+    },
+    {
+      "id": "dynamic-discs-sheriff",
+      "brand": "Dynamic Discs",
+      "mold": "Sheriff",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "gateway-magic",
+      "brand": "Gateway",
+      "mold": "Magic",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": -1.0,
+      "fade": 0.0
+    },
+    {
+      "id": "gateway-warlock",
+      "brand": "Gateway",
+      "mold": "Warlock",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "gateway-wizard",
+      "brand": "Gateway",
+      "mold": "Wizard",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "gateway-chief",
+      "brand": "Gateway",
+      "mold": "Chief",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "gateway-element",
+      "brand": "Gateway",
+      "mold": "Element",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "infinite-discs-alpaca",
+      "brand": "Infinite Discs",
+      "mold": "Alpaca",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "infinite-discs-tomb",
+      "brand": "Infinite Discs",
+      "mold": "Tomb",
+      "category": "Approach",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "infinite-discs-chariot",
+      "brand": "Infinite Discs",
+      "mold": "Chariot",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "infinite-discs-exodus",
+      "brand": "Infinite Discs",
+      "mold": "Exodus",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "infinite-discs-dynasty",
+      "brand": "Infinite Discs",
+      "mold": "Dynasty",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "infinite-discs-roman",
+      "brand": "Infinite Discs",
+      "mold": "Roman",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "infinite-discs-emperor",
+      "brand": "Infinite Discs",
+      "mold": "Emperor",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.5
+    },
+    {
+      "id": "innova-polecat",
+      "brand": "Innova",
+      "mold": "Polecat",
+      "category": "Putter",
+      "speed": 1.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 0.0
+    },
+    {
+      "id": "innova-aviar",
+      "brand": "Innova",
+      "mold": "Aviar",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-firefly",
+      "brand": "Innova",
+      "mold": "Firefly",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-jk-pro-aviar-x",
+      "brand": "Innova",
+      "mold": "JK Pro Aviar-X",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-kc-pro-aviar",
+      "brand": "Innova",
+      "mold": "KC Pro Aviar",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-nova",
+      "brand": "Innova",
+      "mold": "Nova",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 0.0
+    },
+    {
+      "id": "innova-rhyno",
+      "brand": "Innova",
+      "mold": "Rhyno",
+      "category": "Approach",
+      "speed": 2.0,
+      "glide": 1.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-whale",
+      "brand": "Innova",
+      "mold": "Whale",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-yeti-pro-aviar",
+      "brand": "Innova",
+      "mold": "Yeti Pro Aviar",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-aviar3",
+      "brand": "Innova",
+      "mold": "Aviar3",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-aviarx3",
+      "brand": "Innova",
+      "mold": "AviarX3",
+      "category": "Approach",
+      "speed": 3.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-colt",
+      "brand": "Innova",
+      "mold": "Colt",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-dart",
+      "brand": "Innova",
+      "mold": "Dart",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 0.0
+    },
+    {
+      "id": "innova-invader",
+      "brand": "Innova",
+      "mold": "Invader",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-mirage",
+      "brand": "Innova",
+      "mold": "Mirage",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": -3.0,
+      "fade": 0.0
+    },
+    {
+      "id": "innova-pig",
+      "brand": "Innova",
+      "mold": "Pig",
+      "category": "Approach",
+      "speed": 3.0,
+      "glide": 1.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-stud",
+      "brand": "Innova",
+      "mold": "Stud",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-rat",
+      "brand": "Innova",
+      "mold": "Rat",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-roc",
+      "brand": "Innova",
+      "mold": "Roc",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-shark",
+      "brand": "Innova",
+      "mold": "Shark",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-stingray",
+      "brand": "Innova",
+      "mold": "Stingray",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-toro",
+      "brand": "Innova",
+      "mold": "Toro",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 2.0,
+      "turn": 1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-gator",
+      "brand": "Innova",
+      "mold": "Gator",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "innova-gator3",
+      "brand": "Innova",
+      "mold": "Gator3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-jay",
+      "brand": "Innova",
+      "mold": "Jay",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-lion",
+      "brand": "Innova",
+      "mold": "Lion",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-mako3",
+      "brand": "Innova",
+      "mold": "Mako3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 0.0
+    },
+    {
+      "id": "innova-roc3",
+      "brand": "Innova",
+      "mold": "Roc3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-rocx3",
+      "brand": "Innova",
+      "mold": "RocX3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "innova-rollo",
+      "brand": "Innova",
+      "mold": "Rollo",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 6.0,
+      "turn": -4.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-shark3",
+      "brand": "Innova",
+      "mold": "Shark3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-wombat3",
+      "brand": "Innova",
+      "mold": "Wombat3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 0.0
+    },
+    {
+      "id": "innova-caiman",
+      "brand": "Innova",
+      "mold": "Caiman",
+      "category": "Midrange",
+      "speed": 5.5,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "innova-leopard",
+      "brand": "Innova",
+      "mold": "Leopard",
+      "category": "Fairway Driver",
+      "speed": 6.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-banshee",
+      "brand": "Innova",
+      "mold": "Banshee",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-dark-rebel",
+      "brand": "Innova",
+      "mold": "Dark Rebel",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-eagle",
+      "brand": "Innova",
+      "mold": "Eagle",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 4.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-hawkeye",
+      "brand": "Innova",
+      "mold": "Hawkeye",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-it",
+      "brand": "Innova",
+      "mold": "IT",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-leopard3",
+      "brand": "Innova",
+      "mold": "Leopard3",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-teebird",
+      "brand": "Innova",
+      "mold": "Teebird",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-tl",
+      "brand": "Innova",
+      "mold": "TL",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-teebird3",
+      "brand": "Innova",
+      "mold": "Teebird3",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-tl3",
+      "brand": "Innova",
+      "mold": "TL3",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 4.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-firebird",
+      "brand": "Innova",
+      "mold": "Firebird",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "innova-roadrunner",
+      "brand": "Innova",
+      "mold": "Roadrunner",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -4.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-savant",
+      "brand": "Innova",
+      "mold": "Savant",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-sidewinder",
+      "brand": "Innova",
+      "mold": "Sidewinder",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-thunderbird",
+      "brand": "Innova",
+      "mold": "Thunderbird",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-valkyrie",
+      "brand": "Innova",
+      "mold": "Valkyrie",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-beast",
+      "brand": "Innova",
+      "mold": "Beast",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-gorgon",
+      "brand": "Innova",
+      "mold": "Gorgon",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-orc",
+      "brand": "Innova",
+      "mold": "Orc",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 4.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-mamba",
+      "brand": "Innova",
+      "mold": "Mamba",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 6.0,
+      "turn": -5.0,
+      "fade": 1.0
+    },
+    {
+      "id": "innova-mystere",
+      "brand": "Innova",
+      "mold": "Mystere",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-wraith",
+      "brand": "Innova",
+      "mold": "Wraith",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-destroyer",
+      "brand": "Innova",
+      "mold": "Destroyer",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-tern",
+      "brand": "Innova",
+      "mold": "Tern",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 6.0,
+      "turn": -3.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-xcaliber",
+      "brand": "Innova",
+      "mold": "XCaliber",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "innova-boss",
+      "brand": "Innova",
+      "mold": "Boss",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-charger",
+      "brand": "Innova",
+      "mold": "Charger",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-katana",
+      "brand": "Innova",
+      "mold": "Katana",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 3.0
+    },
+    {
+      "id": "innova-shryke",
+      "brand": "Innova",
+      "mold": "Shryke",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "innova-corvette",
+      "brand": "Innova",
+      "mold": "Corvette",
+      "category": "Distance Driver",
+      "speed": 14.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-berg",
+      "brand": "Kastaplast",
+      "mold": "Berg",
+      "category": "Approach",
+      "speed": 1.0,
+      "glide": 1.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-berg-x",
+      "brand": "Kastaplast",
+      "mold": "Berg X",
+      "category": "Approach",
+      "speed": 1.0,
+      "glide": 1.0,
+      "turn": 1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-reko",
+      "brand": "Kastaplast",
+      "mold": "Reko",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "kastaplast-reko-x",
+      "brand": "Kastaplast",
+      "mold": "Reko X",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-jarn",
+      "brand": "Kastaplast",
+      "mold": "Jarn",
+      "category": "Approach",
+      "speed": 4.5,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "kastaplast-svea",
+      "brand": "Kastaplast",
+      "mold": "Svea",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 0.0
+    },
+    {
+      "id": "kastaplast-kaxe",
+      "brand": "Kastaplast",
+      "mold": "Kaxe",
+      "category": "Midrange",
+      "speed": 6.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "kastaplast-kaxe-z",
+      "brand": "Kastaplast",
+      "mold": "Kaxe Z",
+      "category": "Midrange",
+      "speed": 6.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-stig",
+      "brand": "Kastaplast",
+      "mold": "Stig",
+      "category": "Fairway Driver",
+      "speed": 6.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "kastaplast-falk",
+      "brand": "Kastaplast",
+      "mold": "Falk",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "kastaplast-lots",
+      "brand": "Kastaplast",
+      "mold": "Lots",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-stal",
+      "brand": "Kastaplast",
+      "mold": "Stal",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "kastaplast-vass",
+      "brand": "Kastaplast",
+      "mold": "Vass",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.5,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-grym",
+      "brand": "Kastaplast",
+      "mold": "Grym",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "kastaplast-guld",
+      "brand": "Kastaplast",
+      "mold": "Guld",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 3.0
+    },
+    {
+      "id": "latitude-64-dagger",
+      "brand": "Latitude 64",
+      "mold": "Dagger",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-faith",
+      "brand": "Latitude 64",
+      "mold": "Faith",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-hope",
+      "brand": "Latitude 64",
+      "mold": "Hope",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-keystone",
+      "brand": "Latitude 64",
+      "mold": "Keystone",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-mercy",
+      "brand": "Latitude 64",
+      "mold": "Mercy",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-pure",
+      "brand": "Latitude 64",
+      "mold": "Pure",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-savior",
+      "brand": "Latitude 64",
+      "mold": "Savior",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "latitude-64-anchor",
+      "brand": "Latitude 64",
+      "mold": "Anchor",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "latitude-64-claymore",
+      "brand": "Latitude 64",
+      "mold": "Claymore",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-compass",
+      "brand": "Latitude 64",
+      "mold": "Compass",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-fuse",
+      "brand": "Latitude 64",
+      "mold": "Fuse",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 0.0
+    },
+    {
+      "id": "latitude-64-trust",
+      "brand": "Latitude 64",
+      "mold": "Trust",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-brave",
+      "brand": "Latitude 64",
+      "mold": "Brave",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-explorer",
+      "brand": "Latitude 64",
+      "mold": "Explorer",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-glory",
+      "brand": "Latitude 64",
+      "mold": "Glory",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "latitude-64-maul",
+      "brand": "Latitude 64",
+      "mold": "Maul",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 7.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-river",
+      "brand": "Latitude 64",
+      "mold": "River",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 7.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-diamond",
+      "brand": "Latitude 64",
+      "mold": "Diamond",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 6.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "latitude-64-saint-pro",
+      "brand": "Latitude 64",
+      "mold": "Saint Pro",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-fury",
+      "brand": "Latitude 64",
+      "mold": "Fury",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-honor",
+      "brand": "Latitude 64",
+      "mold": "Honor",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.5
+    },
+    {
+      "id": "latitude-64-pioneer",
+      "brand": "Latitude 64",
+      "mold": "Pioneer",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "latitude-64-saint",
+      "brand": "Latitude 64",
+      "mold": "Saint",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 7.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-musket",
+      "brand": "Latitude 64",
+      "mold": "Musket",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-sapphire",
+      "brand": "Latitude 64",
+      "mold": "Sapphire",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.5
+    },
+    {
+      "id": "latitude-64-flow",
+      "brand": "Latitude 64",
+      "mold": "Flow",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 6.0,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-grace",
+      "brand": "Latitude 64",
+      "mold": "Grace",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "latitude-64-bolt",
+      "brand": "Latitude 64",
+      "mold": "Bolt",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 3.0
+    },
+    {
+      "id": "latitude-64-rive",
+      "brand": "Latitude 64",
+      "mold": "Rive",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "latitude-64-ballista-pro",
+      "brand": "Latitude 64",
+      "mold": "Ballista Pro",
+      "category": "Distance Driver",
+      "speed": 14.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "legacy-ghost",
+      "brand": "Legacy",
+      "mold": "Ghost",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "legacy-rival",
+      "brand": "Legacy",
+      "mold": "Rival",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "legacy-outlaw",
+      "brand": "Legacy",
+      "mold": "Outlaw",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "mint-discs-bullet",
+      "brand": "Mint Discs",
+      "mold": "Bullet",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mint-discs-lasso",
+      "brand": "Mint Discs",
+      "mold": "Lasso",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 2.5
+    },
+    {
+      "id": "mint-discs-bobcat",
+      "brand": "Mint Discs",
+      "mold": "Bobcat",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.5
+    },
+    {
+      "id": "mint-discs-lobster",
+      "brand": "Mint Discs",
+      "mold": "Lobster",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mint-discs-mustang",
+      "brand": "Mint Discs",
+      "mold": "Mustang",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mint-discs-alpha",
+      "brand": "Mint Discs",
+      "mold": "Alpha",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mint-discs-jackalope",
+      "brand": "Mint Discs",
+      "mold": "Jackalope",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mint-discs-longhorn",
+      "brand": "Mint Discs",
+      "mold": "Longhorn",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.5
+    },
+    {
+      "id": "mvp-glitch",
+      "brand": "MVP",
+      "mold": "Glitch",
+      "category": "Putter",
+      "speed": 1.0,
+      "glide": 7.0,
+      "turn": 0.0,
+      "fade": 0.0
+    },
+    {
+      "id": "mvp-nomad",
+      "brand": "MVP",
+      "mold": "Nomad",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-ohm",
+      "brand": "MVP",
+      "mold": "Ohm",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-watt",
+      "brand": "MVP",
+      "mold": "Watt",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 0.5
+    },
+    {
+      "id": "mvp-anode",
+      "brand": "MVP",
+      "mold": "Anode",
+      "category": "Putter",
+      "speed": 2.5,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 0.5
+    },
+    {
+      "id": "mvp-ion",
+      "brand": "MVP",
+      "mold": "Ion",
+      "category": "Putter",
+      "speed": 2.5,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.5
+    },
+    {
+      "id": "mvp-spin",
+      "brand": "MVP",
+      "mold": "Spin",
+      "category": "Putter",
+      "speed": 2.5,
+      "glide": 4.0,
+      "turn": -2.0,
+      "fade": 0.0
+    },
+    {
+      "id": "mvp-atom",
+      "brand": "MVP",
+      "mold": "Atom",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-entropy",
+      "brand": "MVP",
+      "mold": "Entropy",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "mvp-deflector",
+      "brand": "MVP",
+      "mold": "Deflector",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 3.5,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "mvp-detour",
+      "brand": "MVP",
+      "mold": "Detour",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-matrix",
+      "brand": "MVP",
+      "mold": "Matrix",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-reactor",
+      "brand": "MVP",
+      "mold": "Reactor",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 1.5
+    },
+    {
+      "id": "mvp-uplink",
+      "brand": "MVP",
+      "mold": "Uplink",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 0.5
+    },
+    {
+      "id": "mvp-relay",
+      "brand": "MVP",
+      "mold": "Relay",
+      "category": "Fairway Driver",
+      "speed": 6.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-signal",
+      "brand": "MVP",
+      "mold": "Signal",
+      "category": "Fairway Driver",
+      "speed": 6.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-resistor",
+      "brand": "MVP",
+      "mold": "Resistor",
+      "category": "Fairway Driver",
+      "speed": 6.5,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "mvp-servo",
+      "brand": "MVP",
+      "mold": "Servo",
+      "category": "Fairway Driver",
+      "speed": 6.5,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-terra",
+      "brand": "MVP",
+      "mold": "Terra",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "mvp-volt",
+      "brand": "MVP",
+      "mold": "Volt",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-impulse",
+      "brand": "MVP",
+      "mold": "Impulse",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-inertia",
+      "brand": "MVP",
+      "mold": "Inertia",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-motion",
+      "brand": "MVP",
+      "mold": "Motion",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.5,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "mvp-tesla",
+      "brand": "MVP",
+      "mold": "Tesla",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-trail",
+      "brand": "MVP",
+      "mold": "Trail",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-orbital",
+      "brand": "MVP",
+      "mold": "Orbital",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -4.5,
+      "fade": 1.0
+    },
+    {
+      "id": "mvp-photon",
+      "brand": "MVP",
+      "mold": "Photon",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.5
+    },
+    {
+      "id": "mvp-wave",
+      "brand": "MVP",
+      "mold": "Wave",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-zenith",
+      "brand": "MVP",
+      "mold": "Zenith",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-catalyst",
+      "brand": "MVP",
+      "mold": "Catalyst",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.5,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-octane",
+      "brand": "MVP",
+      "mold": "Octane",
+      "category": "Distance Driver",
+      "speed": 13.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "mvp-dimension",
+      "brand": "MVP",
+      "mold": "Dimension",
+      "category": "Distance Driver",
+      "speed": 14.5,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-a5",
+      "brand": "Prodigy",
+      "mold": "A5",
+      "category": "Approach",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-p-model-s",
+      "brand": "Prodigy",
+      "mold": "P Model S",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-pa-3",
+      "brand": "Prodigy",
+      "mold": "PA-3",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "prodigy-pa-5",
+      "brand": "Prodigy",
+      "mold": "PA-5",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": -2.0,
+      "fade": 0.5
+    },
+    {
+      "id": "prodigy-a2",
+      "brand": "Prodigy",
+      "mold": "A2",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-a3",
+      "brand": "Prodigy",
+      "mold": "A3",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-m2",
+      "brand": "Prodigy",
+      "mold": "M2",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-m3",
+      "brand": "Prodigy",
+      "mold": "M3",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-m4",
+      "brand": "Prodigy",
+      "mold": "M4",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 1.0
+    },
+    {
+      "id": "prodigy-mx-1",
+      "brand": "Prodigy",
+      "mold": "MX-1",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "prodigy-f1",
+      "brand": "Prodigy",
+      "mold": "F1",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-f2",
+      "brand": "Prodigy",
+      "mold": "F2",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-f3",
+      "brand": "Prodigy",
+      "mold": "F3",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-f5",
+      "brand": "Prodigy",
+      "mold": "F5",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "prodigy-f7",
+      "brand": "Prodigy",
+      "mold": "F7",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "prodigy-fx-2",
+      "brand": "Prodigy",
+      "mold": "FX-2",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": -0.5,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-fx-3",
+      "brand": "Prodigy",
+      "mold": "FX-3",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": -1.5,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-fx-4",
+      "brand": "Prodigy",
+      "mold": "FX-4",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-h3-v2",
+      "brand": "Prodigy",
+      "mold": "H3 V2",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "prodigy-d1",
+      "brand": "Prodigy",
+      "mold": "D1",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-d2",
+      "brand": "Prodigy",
+      "mold": "D2",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 3.0
+    },
+    {
+      "id": "prodigy-d3",
+      "brand": "Prodigy",
+      "mold": "D3",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 2.0
+    },
+    {
+      "id": "streamline-pilot",
+      "brand": "Streamline",
+      "mold": "Pilot",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "streamline-range",
+      "brand": "Streamline",
+      "mold": "Range",
+      "category": "Approach",
+      "speed": 2.0,
+      "glide": 1.0,
+      "turn": -0.5,
+      "fade": 1.0
+    },
+    {
+      "id": "streamline-stabilizer",
+      "brand": "Streamline",
+      "mold": "Stabilizer",
+      "category": "Approach",
+      "speed": 3.0,
+      "glide": 3.5,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "streamline-echo",
+      "brand": "Streamline",
+      "mold": "Echo",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.5,
+      "fade": 1.0
+    },
+    {
+      "id": "streamline-runway",
+      "brand": "Streamline",
+      "mold": "Runway",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.5,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "streamline-ascend",
+      "brand": "Streamline",
+      "mold": "Ascend",
+      "category": "Fairway Driver",
+      "speed": 6.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 0.5
+    },
+    {
+      "id": "streamline-drift",
+      "brand": "Streamline",
+      "mold": "Drift",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "streamline-flare",
+      "brand": "Streamline",
+      "mold": "Flare",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.5,
+      "turn": 0.0,
+      "fade": 3.5
+    },
+    {
+      "id": "streamline-lift",
+      "brand": "Streamline",
+      "mold": "Lift",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.5
+    },
+    {
+      "id": "streamline-jet",
+      "brand": "Streamline",
+      "mold": "Jet",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 2.0
+    },
+    {
+      "id": "streamline-trace",
+      "brand": "Streamline",
+      "mold": "Trace",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "thought-space-athletics-alter",
+      "brand": "Thought Space Athletics",
+      "mold": "Alter",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "thought-space-athletics-praxis",
+      "brand": "Thought Space Athletics",
+      "mold": "Praxis",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "thought-space-athletics-mana",
+      "brand": "Thought Space Athletics",
+      "mold": "Mana",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "thought-space-athletics-pathfinder",
+      "brand": "Thought Space Athletics",
+      "mold": "Pathfinder",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "thought-space-athletics-votum",
+      "brand": "Thought Space Athletics",
+      "mold": "Votum",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "thought-space-athletics-mantra",
+      "brand": "Thought Space Athletics",
+      "mold": "Mantra",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "thought-space-athletics-omen",
+      "brand": "Thought Space Athletics",
+      "mold": "Omen",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "thought-space-athletics-construct",
+      "brand": "Thought Space Athletics",
+      "mold": "Construct",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "thought-space-athletics-animus",
+      "brand": "Thought Space Athletics",
+      "mold": "Animus",
+      "category": "Distance Driver",
+      "speed": 11.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "thought-space-athletics-synapse",
+      "brand": "Thought Space Athletics",
+      "mold": "Synapse",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -1.5,
+      "fade": 3.0
+    },
+    {
+      "id": "trash-panda-inner-core",
+      "brand": "Trash Panda",
+      "mold": "Inner Core",
+      "category": "Putter",
+      "speed": 2.0,
+      "glide": 4.0,
+      "turn": -0.5,
+      "fade": 0.0
+    },
+    {
+      "id": "trash-panda-dune",
+      "brand": "Trash Panda",
+      "mold": "Dune",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 0.0
+    },
+    {
+      "id": "trash-panda-ozone",
+      "brand": "Trash Panda",
+      "mold": "Ozone",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 6.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-crown",
+      "brand": "Westside",
+      "mold": "Crown",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-maiden",
+      "brand": "Westside",
+      "mold": "Maiden",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-swan-2",
+      "brand": "Westside",
+      "mold": "Swan 2",
+      "category": "Putter",
+      "speed": 3.0,
+      "glide": 3.0,
+      "turn": -1.0,
+      "fade": 0.0
+    },
+    {
+      "id": "westside-anvil",
+      "brand": "Westside",
+      "mold": "Anvil",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 2.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "westside-gatekeeper",
+      "brand": "Westside",
+      "mold": "Gatekeeper",
+      "category": "Midrange",
+      "speed": 4.0,
+      "glide": 5.0,
+      "turn": 0.0,
+      "fade": 2.0
+    },
+    {
+      "id": "westside-harp",
+      "brand": "Westside",
+      "mold": "Harp",
+      "category": "Approach",
+      "speed": 4.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "westside-bard",
+      "brand": "Westside",
+      "mold": "Bard",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "westside-tursas",
+      "brand": "Westside",
+      "mold": "Tursas",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-warship",
+      "brand": "Westside",
+      "mold": "Warship",
+      "category": "Midrange",
+      "speed": 5.0,
+      "glide": 6.0,
+      "turn": 0.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-seer",
+      "brand": "Westside",
+      "mold": "Seer",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 5.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-underworld",
+      "brand": "Westside",
+      "mold": "Underworld",
+      "category": "Fairway Driver",
+      "speed": 7.0,
+      "glide": 6.0,
+      "turn": -3.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-bear",
+      "brand": "Westside",
+      "mold": "Bear",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 6.0,
+      "turn": -0.5,
+      "fade": 2.5
+    },
+    {
+      "id": "westside-stag",
+      "brand": "Westside",
+      "mold": "Stag",
+      "category": "Fairway Driver",
+      "speed": 8.0,
+      "glide": 6.0,
+      "turn": -1.0,
+      "fade": 2.0
+    },
+    {
+      "id": "westside-ahti",
+      "brand": "Westside",
+      "mold": "Ahti",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 3.0,
+      "turn": 0.0,
+      "fade": 4.0
+    },
+    {
+      "id": "westside-hatchet",
+      "brand": "Westside",
+      "mold": "Hatchet",
+      "category": "Fairway Driver",
+      "speed": 9.0,
+      "glide": 6.0,
+      "turn": -2.0,
+      "fade": 1.0
+    },
+    {
+      "id": "westside-fortress",
+      "brand": "Westside",
+      "mold": "Fortress",
+      "category": "Distance Driver",
+      "speed": 10.0,
+      "glide": 4.0,
+      "turn": 0.0,
+      "fade": 3.0
+    },
+    {
+      "id": "westside-sword",
+      "brand": "Westside",
+      "mold": "Sword",
+      "category": "Distance Driver",
+      "speed": 12.0,
+      "glide": 5.0,
+      "turn": -0.5,
+      "fade": 2.0
+    },
+    {
+      "id": "westside-king",
+      "brand": "Westside",
+      "mold": "King",
+      "category": "Distance Driver",
+      "speed": 14.0,
+      "glide": 5.0,
+      "turn": -1.0,
+      "fade": 4.0
+    },
+    {
+      "id": "westside-queen",
+      "brand": "Westside",
+      "mold": "Queen",
+      "category": "Distance Driver",
+      "speed": 14.0,
+      "glide": 5.0,
+      "turn": -3.0,
+      "fade": 2.0
+    }
+  ]
+}

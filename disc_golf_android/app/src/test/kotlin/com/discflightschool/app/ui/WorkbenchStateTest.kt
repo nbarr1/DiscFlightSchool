@@ -25,6 +25,7 @@ class WorkbenchStateTest {
         assertNull(workbench.proPlayer)
         assertEquals(ThrowTypes.BACKHAND, workbench.throwType)
         assertFalse(workbench.isLeftHanded)
+        assertNull(workbench.selectedBagDiscId)
         assertEquals(0L, workbench.analysisStartMs)
         assertEquals(0L, workbench.analysisEndMs)
         assertEquals(0, workbench.analysisFrameCount)
@@ -44,6 +45,7 @@ class WorkbenchStateTest {
             proPlayer = "Paul McBeth",
             throwType = ThrowTypes.BACKHAND,
             isLeftHanded = true,
+            bagDiscId = "bag-disc-42",
         )
         first.analysisStartMs = 1_200L
         first.analysisEndMs = 4_800L
@@ -65,6 +67,7 @@ class WorkbenchStateTest {
         assertEquals("Paul McBeth", restored.proPlayer)
         assertEquals(ThrowTypes.BACKHAND, restored.throwType)
         assertTrue(restored.isLeftHanded)
+        assertEquals("bag-disc-42", restored.selectedBagDiscId)
         assertEquals(1_200L, restored.analysisStartMs)
         assertEquals(4_800L, restored.analysisEndMs)
         assertEquals(72, restored.analysisFrameCount)
@@ -135,13 +138,20 @@ class WorkbenchStateTest {
         val videoFile = tempFolder.newFile("clear.mp4").apply { writeBytes(byteArrayOf(9)) }
 
         val workbench = WorkbenchState(store)
-        workbench.startFormSession(videoFile.absolutePath, "Simon Lizotte", ThrowTypes.BACKHAND, true)
+        workbench.startFormSession(
+            videoFile.absolutePath,
+            "Simon Lizotte",
+            ThrowTypes.BACKHAND,
+            true,
+            bagDiscId = "disc-99",
+        )
         workbench.verificationIndex = 1
         assertNotNull(store.getString(WorkbenchState.DRAFT_KEY))
 
         workbench.clearFormSession()
         assertNull(workbench.formVideoPath)
         assertNull(workbench.proPlayer)
+        assertNull(workbench.selectedBagDiscId)
         assertEquals(ThrowTypes.BACKHAND, workbench.throwType)
         assertFalse(workbench.isLeftHanded)
         assertEquals(-1, workbench.verificationIndex)

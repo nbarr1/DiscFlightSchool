@@ -3,8 +3,12 @@ package com.discflightschool.app.ui.screens.formcoach
 import com.discflightschool.app.ui.WorkbenchState
 import com.discflightschool.app.video.FrameExtractor
 import com.discflightschool.core.baseline.ProBaselineDatabase
+import com.discflightschool.core.data.BagRepository
 import com.discflightschool.core.data.FormHistoryRepository
 import com.discflightschool.core.data.InMemoryKeyValueStore
+import com.discflightschool.core.data.InMemoryThrowDetailStore
+import com.discflightschool.core.data.ThrowSessionRepository
+import com.discflightschool.core.model.DiscCategories
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.FormFrame
 import com.discflightschool.core.model.ThrowTypes
@@ -315,6 +319,78 @@ class PostureAnalysisControllerTest {
         assertEquals(402.5, history.sessions.value.first().distanceFeet!!, 1e-9)
         assertTrue(controller.saveDistance("dist-1", null))
         assertNull(history.sessions.value.first().distanceFeet)
+    }
+
+    @Test
+    fun `unified ThrowSessionRepository persists disc snapshot, lazy detail, selectDisc, and synced distance`() = runTest {
+        val kv = InMemoryKeyValueStore()
+        val history = FormHistoryRepository(kv)
+        val detailStore = InMemoryThrowDetailStore()
+        val throwRepo = ThrowSessionRepository(kv, detailStore)
+        val bagRepo = BagRepository(kv)
+        val teebird = bagRepo.addCustom(
+            brand = "Innova",
+            mold = "TeeBird",
+            category = DiscCategories.FAIRWAY_DRIVER,
+            speed = 7.0,
+            glide = 5.0,
+            turn = 0.0,
+            fade = 2.0,
+            plastic = "Star",
+            id = "bag-teebird",
+        )
+        val zone = bagRepo.addCustom(
+            brand = "Discraft",
+            mold = "Zone",
+            category = DiscCategories.APPROACH,
+            speed = 4.0,
+            glide = 3.0,
+            turn = 0.0,
+            fade = 3.0,
+            plastic = "ESP",
+            id = "bag-zone",
+        )
+
+        val workbench = WorkbenchState()
+        workbench.selectedBagDiscId = teebird.id
+        workbench.phaseFrameIndices = mapOf("reach_back" to 1, "release" to 6)
+        workbench.analysis = sampleAnalysis(id = "unified-1")
+
+        val controller = PostureAnalysisController(
+            workbench = workbench,
+            formHistoryRepository = history,
+            throwSessionRepository = throwRepo,
+            bagRepository = bagRepo,
+            loadDatabase = { syntheticDatabase() },
+        )
+
+        controller.refreshDerived(persistHistory = true)
+
+        val saved = throwRepo.sessionById("unified-1")
+        assertNotNull(saved)
+        assertTrue(saved!!.hasDetail)
+        assertEquals("Innova TeeBird (Star)", saved.disc?.labelWithPlastic)
+        val detail = throwRepo.loadDetail("unified-1")
+        assertNotNull(detail)
+        assertEquals(10, detail!!.formFrames.size)
+        assertEquals(6, detail.phaseFrameIndices["release"])
+
+        // Switching disc updates the snapshot on the saved throw session
+        controller.selectDisc(zone.id)
+        assertEquals("Discraft Zone (ESP)", throwRepo.sessionById("unified-1")!!.disc?.labelWithPlastic)
+
+        // Deleting the disc from the bag must NOT corrupt the snapshot on the saved throw
+        bagRepo.deleteDisc(zone.id)
+        assertEquals("Discraft Zone (ESP)", throwRepo.sessionById("unified-1")!!.disc?.labelWithPlastic)
+
+        // Saving distance syncs across both repositories
+        assertTrue(controller.saveDistance("unified-1", 285.0))
+        assertEquals(285.0, throwRepo.sessionById("unified-1")!!.distanceFeet!!, 1e-9)
+        assertEquals(285.0, history.sessions.value.first { it.id == "unified-1" }.distanceFeet!!, 1e-9)
+
+        // Clearing disc removes the snapshot cleanly
+        controller.selectDisc(null)
+        assertNull(throwRepo.sessionById("unified-1")!!.disc)
     }
 
     private fun locateAsset(fileName: String): File {

@@ -166,7 +166,14 @@ fun PlayRoundScreen(
                     animationSpec = tween(durationMillis = 2000, easing = LinearOutSlowInEasing),
                 )
             }
-            val discs = if (isPutting) DiscLists.putting else DiscLists.scoringRound
+            val fallbackDiscs = if (isPutting) DiscLists.putting else DiscLists.scoringRound
+            val discs = if (container.appPreferences.rouletteUseBag) {
+                container.bagRepository
+                    .rouletteDiscNames(isPutting = isPutting, scoringRound = true)
+                    .ifEmpty { fallbackDiscs }
+            } else {
+                fallbackDiscs
+            }
             challenge = if (isPutting) {
                 RouletteResult.generatePutt(discs)
             } else {

@@ -27,6 +27,8 @@ object Destinations {
     const val SCORECARD = "scorecard"
     const val ROULETTE_HISTORY = "roulette_history"
 
+    const val MY_BAG = "my_bag"
+
     const val KNOWLEDGE_BASE = "knowledge_base"
     const val KNOWLEDGE_SEARCH = "knowledge_search"
     const val PRIVACY_POLICY = "privacy_policy"
