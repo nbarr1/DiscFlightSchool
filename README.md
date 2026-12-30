@@ -1,40 +1,45 @@
 # DiscFlightSchool
 
-DiscFlightSchool is a native Android app for disc golf form coaching, scored practice rounds, and a research-backed knowledge base.
+DiscFlightSchool is a 100% offline, native Android disc golf analytics platform unifying **Form Coach**, **on-device Flight Tracking**, a **Personal Bag (356 offline molds)**, **Disc Roulette**, and a **research-backed Knowledge Base** — with zero user accounts, zero ads, and zero backend servers.
 
 The client was a Flutter app until the Kotlin rewrite; `disc_golf_app/` is gone and its history is in git. This README describes only files and behavior that exist in this repository.
-
-Flight tracking, and the training server that collected data for its disc detector, were removed so flight tracking can be rebuilt from scratch. [Flight tracking rebuild reference](docs/flight-tracking-rebuild-reference.md) records the Roboflow Workflow the removed code mirrored, and the commit that last held it.
 
 ## Current repository status
 
 ### Android client (`disc_golf_android/`)
 
 The Android app is the end-user application, written in Kotlin with Jetpack
-Compose. `MainActivity` provides the process-wide `AppContainer` through a
-composition local and hands off to `AppNavHost`, which routes first-time users
-through onboarding before showing the home screen.
+Compose in a single permanent dark theme tuned for outdoor sunlight legibility.
+`MainActivity` provides the process-wide `AppContainer` through a composition
+local and hands off to `AppNavHost`, which routes first-time users through
+onboarding before showing the home screen.
 
 The Gradle project has two modules:
 
 - **`:core`** — a plain Kotlin/JVM module with no Android dependencies. It holds
-  the posture calculations, frame sampling, scoring, roulette, the
-  knowledge-base search, and every persisted model. Because it is
-  Android-free, all of it runs under a normal JVM test task.
-- **`:app`** — the Android module: Compose UI, ML Kit integration, Media3
-  playback, frame extraction, and storage.
+  3-D posture biomechanics, automatic 5-phase detection, composite target scoring,
+  `TripodMotionDiscDetector` + `OcSortTracker` + `Trajectory` flight tracking,
+  honest monocular `FlightMetricsAnalyzer`, `FormFlightInsights`, `ThrowHistoryAnalytics`,
+  offline disc catalog & bag models, knowledge search, roulette scoring, and every
+  persisted repository. Because it is Android-free, all of it runs under a normal JVM test task.
+- **`:app`** — the Android module: Compose UI, ML Kit Pose Detection Accurate,
+  Media3 playback, `SequentialFrameDecoder` (`MediaExtractor` + `MediaCodec` YUV420),
+  `FlightTrackerEngine`, gzipped per-throw detail storage, and Compose `androidTest` UI suites.
 
 Implemented client areas currently present in source:
 
-- Form Coach screens for video trimming, posture analysis, phase selection/comparison, pose correction, and session history.
-- Disc Roulette screens, scoring models, scoring repository, and roulette history.
-- Knowledge Base screens and local JSON-backed content models/repositories.
-- A privacy policy screen, reached from the home screen's app bar.
+- **Analyze Throw (Form Coach + Flight Tracking):** 1-tap automatic throw-window localization and 5-phase detection from 3/4 rear-oblique solo tripod video, 3-D composite target scoring (with optional pro baseline comparison), single-pass hardware-decoded on-device disc flight tracking (`Form` / `Flight` / `Both` video overlays + 1-tap keyframe spline touch-up), honest monocular flight metrics (hang time with left-frame truncation detection, 2-D flight curve, frame-relative launch band), Form ↔ Flight connection insights, top-3 prioritized drill-linked cues, optional trim/phase/pose fine-tuning, and unified Throw History (filterable by Throw Type, Bag Disc, and Flight Curve, with distance trends and video-less saved replay).
+- **My Bag:** Pre-bundled offline 356-mold disc catalog (`disc_catalog.json`), fast search and tap-to-add, custom molds, disc-spec snapshots attached to every saved throw, and optional bag-aware Disc Roulette draws.
+- **Disc Roulette:** Random shot challenges, weighted scored rounds, active-hole process-death recovery, live active-round resume on Home, and full in-app round/spin history with deletion.
+- **Knowledge Base:** 38 offline curated articles and 6 step-by-step biomechanical drills linked directly from Form Coach and Flight Tracking cues, grounded in 11 peer-reviewed studies.
+- **Privacy Policy:** In-app privacy policy screen reached from the Home app bar, verified byte-for-byte against `docs/privacy-policy.md` by `PrivacyPolicyTest`.
 
 Screen-to-screen state that is too large to encode in a navigation route, such
-as a pose analysis, lives in `WorkbenchState`; the routes
-themselves carry only identifiers. Persistence is `SharedPreferences` and files
-under the app's own storage.
+as a pose analysis or tracked flight points, lives in `WorkbenchState` (with
+lightweight draft persistence across process death); the routes themselves carry
+only identifiers. Heavy per-throw pose and flight payloads are stored lazily as
+gzipped JSON files under `filesDir/throws/<id>.json.gz`, keeping `SharedPreferences`
+compact and startup fast.
 
 Important client facts:
 
@@ -44,9 +49,9 @@ Important client facts:
 - `versionCode = 2`, `versionName = "2.0.0"`, declared in `disc_golf_android/app/build.gradle.kts`.
 - `compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 24`.
 - Java/Kotlin target 17 (auto-provisioned via Gradle's Foojay toolchain resolver on JDK 17+ hosts), with core library desugaring so `java.time` works at API 24.
-- Release builds require a complete `disc_golf_android/key.properties` signing config; unsigned local testing should use debug builds.
-- Bundled runtime assets live in `disc_golf_android/app/src/main/assets/`: `data/pro_baseline_db.json` and `data/knowledge_base.json`.
-- `models/rfdetr/` under the assets folder stays git-ignored. If an earlier checkout downloaded the disc model there, delete the folder: Gradle still packages a file that git ignores.
+- Release builds require a complete `disc_golf_android/key.properties` signing config; unsigned local testing should use debug builds. CI enforces a **< 100 MB** release AAB footprint budget in `.github/workflows/release-build.yml`.
+- Bundled runtime assets live in `disc_golf_android/app/src/main/assets/data/`: `disc_catalog.json` (356 molds), `pro_baseline_db.json`, and `knowledge_base.json` (38 articles / 6 drills).
+- `models/rfdetr/` under the assets folder stays git-ignored. If an earlier checkout downloaded the old 114 MB disc model there, delete the folder: Gradle still packages a file that git ignores.
 
 #### Library choices carried over from the Flutter client
 
@@ -54,21 +59,12 @@ Important client facts:
 |---|---|
 | `provider` | `AppContainer` + Compose state / `StateFlow` |
 | `video_player` | Media3 ExoPlayer (`SeekParameters.EXACT` for frame-accurate scrubbing) |
-| `ffmpeg_kit_flutter_new` | `MediaMetadataRetriever` for frame extraction |
+| `ffmpeg_kit_flutter_new` | `MediaExtractor` + `MediaCodec` (`SequentialFrameDecoder`) & `MediaMetadataRetriever` (`FrameExtractor`) |
 | `google_mlkit_pose_detection` | `com.google.mlkit:pose-detection-accurate` |
-| `image_picker` / `file_picker` | `ActivityResultContracts.PickVisualMedia` / `CaptureVideo` |
-| `shared_preferences` | `SharedPreferences` |
+| `image_picker` / `file_picker` | `ActivityResultContracts.PickVisualMedia` / `CaptureVideo` (`FileProvider`, zero `CAMERA` permission) |
+| `shared_preferences` | `SharedPreferences` + gzipped per-throw detail files (`GzipFileThrowDetailStore`) |
 
-*(Legacy `flutter_secure_storage` / `EncryptedSharedPreferences` support was removed after AI search and training uploads were retired.)*
-
-Frame extraction is the one substitution with a behavioural note worth knowing:
-`MediaMetadataRetriever` is asked for `OPTION_CLOSEST` rather than the cheaper
-`OPTION_CLOSEST_SYNC`, because snapping to the nearest keyframe would silently
-misalign an overlay from the position it was measured at.
-
-The on-disk formats — landmark key strings, ISO-8601 timestamps, the legacy
-`challenge` field on a saved hole — are unchanged from the Flutter client, so an existing install keeps its
-history. `DataContractsTest` covers those round trips.
+*(Legacy `flutter_secure_storage`, Flutter `SharedPreferences` migration, AI search, and training uploads were removed.)*
 
 ## Project layout
 
@@ -186,13 +182,6 @@ as the reproducible answer key for Google Play's Data Safety form.
 
 ## Current next steps
 
-1. **TODO: build and run the Kotlin client on a device.** The rewrite has
-   been verified at the logic level — `:core`'s suite covers every ported
-   calculation, and `:app`'s unit tests cover the Android-free helpers — but
-   nothing here has exercised Compose, ML Kit, Media3, or
-   `MediaMetadataRetriever` against a real device. Assemble a debug APK and
-   walk each feature end to end; `docs/testing.md` has the checklist.
-2. **Rebuild flight tracking.** Start from
-   [Flight tracking rebuild reference](docs/flight-tracking-rebuild-reference.md).
-3. Keep docs synchronized with source whenever assets, build settings, or
-   runtime services change.
+1. **Field beta & physical-device QA:** Run `./gradlew :app:connectedDebugAndroidTest` and walk through the outdoor 3/4-angle device QA checklist in `docs/field-beta-and-launch-checklist.md` across budget and flagship Android phones.
+2. **Owner GitHub & Play Console governance:** Complete the owner-only release checklist in `docs/field-beta-and-launch-checklist.md` (enable GitHub Pages for `docs/privacy-policy.md`, remove the 4 orphaned legacy secrets, enable secret scanning/push protection, provision the `production` GitHub Environment keystore secrets, and submit the Play Console Data Safety form).
+3. Keep docs synchronized with source whenever assets, build settings, or runtime services change.

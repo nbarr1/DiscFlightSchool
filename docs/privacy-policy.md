@@ -10,7 +10,7 @@ Disc Flight School does not request the Android camera permission. When you reco
 
 ## On-device analysis and SDK diagnostics
 
-Pose detection (Form Coach) runs on your device using Google ML Kit Pose Detection Accurate, bundled with the app. Your video and images are never sent to a server for analysis. As part of Google Play Services, ML Kit may transmit limited diagnostic metrics and an installation identifier (such as API latency, model status, and error codes) to Google for reliability and performance monitoring. Questions you ask in the Knowledge Base are answered from the research bundled with the app and never leave your device.
+Pose detection (Form Coach) runs on your device using Google ML Kit Pose Detection Accurate, bundled with the app, and disc flight tracking runs 100% locally on your device using Android media decoding and on-device motion tracking. Your video, frames, and flight paths are never sent to a server for analysis. As part of Google Play Services, ML Kit may transmit limited diagnostic metrics and an installation identifier (such as API latency, model status, and error codes) to Google for reliability and performance monitoring. Questions you ask in the Knowledge Base are answered from the research bundled with the app and never leave your device.
 
 ## Training data from earlier versions
 
@@ -22,7 +22,7 @@ Disc Flight School has no account system, no login, no advertising SDKs, and no 
 
 ## Data retention and deletion
 
-Locally imported videos are copied into the app's private storage and remain there until you delete them in Form Coach (via Stored videos), clear the app's storage in Android settings, or uninstall the app. Analysis results and round history stay on your device until you delete them in-app, clear app storage, or uninstall the app.
+Locally imported videos are copied into the app's private storage and remain there until you delete them in Form Coach (via Stored videos), clear the app's storage in Android settings, or uninstall the app. Throw history, flight paths, your Personal Bag, and round history stay on your device until you delete them in-app, clear app storage, or uninstall the app.
 
 ## Contact
 

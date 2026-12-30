@@ -18,7 +18,7 @@ This document is the reproducible answer key for the Google Play Console **App C
 |---|---|---|---|---|
 | **App info and performance -> Diagnostics** | **Yes** | **No** | Analytics, App functionality | `com.google.mlkit:pose-detection-accurate:18.0.0-beta5`. Per Google's official [ML Kit Android Data Disclosure](https://developers.google.com/ml-kit/android-data-disclosure), ML Kit collects API initialization, inference latency, and error diagnostics via Google Play Services. Media frames themselves are never transmitted. |
 | **Device or other IDs** | **Yes** | **No** | Analytics, App functionality | App-scoped Firebase Installations / ML Kit instance identifier used by ML Kit diagnostic transport (not linked to personal identity and never used for advertising or cross-app tracking). |
-| **Photos and videos** | **No** | **No** | — | Picked or captured throw clips are copied into app-private storage (`context.filesDir/videos/` in `VideoLibrary.kt`) and analyzed 100% on-device using the statically bundled ML Kit pose model. Videos never leave the device. |
+| **Photos and videos** | **No** | **No** | — | Picked or captured throw clips are copied into app-private storage (`context.filesDir/videos/` in `VideoLibrary.kt`) and analyzed 100% on-device using the statically bundled ML Kit pose model and pure-Kotlin/Android `MediaCodec` flight tracking (`SequentialFrameDecoder.kt` + `TripodMotionDiscDetector.kt` — zero extra third-party SDKs). Videos never leave the device. |
 | **Audio** | **No** | **No** | — | `RECORD_AUDIO` is not declared in `AndroidManifest.xml`. Video capture delegates to the system camera app and clips stay on-device. |
 | **Personal info** (name, email, etc.) | **No** | **No** | — | Player names entered in Disc Roulette stay in local `SharedPreferences` only; never transmitted. |
 | **Financial info** | **No** | **No** | — | No payments, billing SDK, or ads. |
@@ -35,11 +35,11 @@ This document is the reproducible answer key for the Google Play Console **App C
    - Saved history & rounds: `throw_session_index`, `throw_session_legacy_migrated` (`ThrowSessionRepository.kt`), `saved_rounds.list` (`ScoringRepository.kt`), `form_session_history.list` (`FormHistoryRepository.kt`), `roulette_spin_history` (`RouletteHistoryRepository.kt`).
    - `android:allowBackup="false"` and Android 12+ `data_extraction_rules.xml` (`disc_golf_android/app/src/main/res/xml/data_extraction_rules.xml`) both exclude app data from cloud backup and device transfer.
 2. **App-private throw detail files** (`context.filesDir/throws/*.json.gz` in `GzipFileThrowDetailStore.kt`):
-   - Compressed per-throw JSON payloads storing pose frames, phase marks, and future flight track points outside `SharedPreferences`. Automatically cleaned up when sessions are deleted, cleared, or evicted past the 200-session cap.
+   - Compressed per-throw JSON payloads storing pose frames, phase marks, and tracked flight points outside `SharedPreferences`. Automatically cleaned up when sessions are deleted, cleared, or evicted past the 200-session cap.
 3. **App-private video files** (`context.filesDir/videos/` in `VideoLibrary.kt`):
    - Imported clips (`throw_<timestamp>.mp4`) and captured clips (`capture_<timestamp>.mp4`, exposed strictly to the system camera app via `FileProvider` authority `${applicationId}.fileprovider`).
-   - Not added to the system media gallery. Removed in-app via Form Coach -> **Stored videos** (`StoredVideosDialog.kt`), or when the user clears app storage or uninstalls the app.
-   - Completed Roulette rounds and spins can be deleted in-app in **Roulette history** (and on saved **Scorecards**); individual or all Form Coach throw sessions can be deleted in-app in **Form history**; bag discs can be edited or removed in **My Bag**.
+   - Not added to the system media gallery. Removed in-app via Form Coach -> **Stored videos** (`StoredVideosDialog.kt`, which preserves saved analytics and flight tracers while freeing disk space), or when the user clears app storage or uninstalls the app.
+   - Completed Roulette rounds and spins can be deleted in-app in **Roulette history** (and on saved **Scorecards**); individual or all throws can be deleted in-app in **Throw history**; bag discs can be edited or removed in **My Bag**.
 
 ## Permissions snapshot (`AndroidManifest.xml`)
 
@@ -49,6 +49,7 @@ This document is the reproducible answer key for the Google Play Console **App C
 
 ## Pre-submission owner checklist
 
-1. Re-verify Google's latest [ML Kit Android Data Disclosure](https://developers.google.com/ml-kit/android-data-disclosure) for `pose-detection-accurate` (and any future Flight Tracking runtime) before submitting to Google Play.
+1. Re-verify Google's latest [ML Kit Android Data Disclosure](https://developers.google.com/ml-kit/android-data-disclosure) for `pose-detection-accurate` before submitting to Google Play.
 2. Confirm `PrivacyPolicyTest` passes so `PrivacyPolicy.kt` and `docs/privacy-policy.md` remain byte-for-byte identical.
 3. Publish `docs/privacy-policy.md` at a public URL (for example, by enabling GitHub Pages on this repository) and enter that URL in **Google Play Console -> App Content -> Privacy Policy**.
+4. Walk through `docs/field-beta-and-launch-checklist.md` for final outdoor device QA and owner GitHub/Play Console steps.

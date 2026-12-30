@@ -60,19 +60,25 @@ tests in `:app`).
 
 `PostureAnalyzerTest.kt` (11), `SkeletonOverlayTest.kt` (11), `PostureAnalysisControllerTest.kt` (9), `FormattingTest.kt` (8), `PoseCorrectionEditorTest.kt` (7), `VideoLibraryTest.kt` (6), `WorkbenchStateTest.kt` (6), `AngleWaveformTest.kt` (5), `VideoTrimFrameCountTest.kt` (5), `FlightTrackerEngineTest.kt` (4), `FrameForFractionTest.kt` (4), `FrameIndexTest.kt` (4), `RoundPlayStateTest.kt` (3), `VideoPlaybackHelperTest.kt` (3), `GzipFileThrowDetailStoreTest.kt` (2), and `PrivacyPolicyTest.kt` (1 — verifies byte-for-byte parity between `PrivacyPolicy.kt` and `docs/privacy-policy.md`).
 
-### What these tests deliberately do not cover
+#### `:app` instrumented UI tests (`src/androidTest`, 4 files, 6 tests)
 
-A JVM unit test cannot exercise anything that needs a real Android framework or
-native library. The following are **not** covered and still need a device or
-emulator:
+Compiled and packaged on every PR by CI (`:app:assembleDebugAndroidTest`) and run on a connected Android device or emulator via:
 
-- `PostureAnalyzer.analyze()` — needs ML Kit pose detection.
-- Every Compose screen, and the navigation graph wiring them together.
+```bash
+cd disc_golf_android && ./gradlew :app:connectedDebugAndroidTest
+```
 
-### TODO: walk the app on a device
+| File | Covers |
+|---|---|
+| `OnboardingAndHomeUiTest.kt` (2 tests) | first-launch onboarding walkthrough completion -> unified Home hub, and live `"Resume active round"` banner visibility |
+| `MyBagAndRoulettePersistenceUiTest.kt` (2 tests) | offline 356-mold disc catalog search/add in `MyBagScreen`, and Disc Roulette `ScoredRound` + `ActiveHoleDraft` recovery across `AppContainer` restart on real Android `SharedPreferences` |
+| `ThrowHistoryAndReviewUiTest.kt` (1 test) | seeded unified throw with deleted `.mp4` (`videoPath = null`) -> `FormHistoryScreen` badges -> 1-tap reopen into `PostureAnalysisScreen` video-less Saved Replay Stage |
+| `PrivacyPolicyUiTest.kt` (1 test) | Home app bar Privacy Policy navigation and canonical section rendering |
 
-The Kotlin client has never been run. Assemble a debug APK and go through each
-feature once, watching for the things a unit test cannot see: permission
-prompts, video pickers returning a content URI the app has to copy, playback
-seeking landing on the frame the analysis measured, and state surviving a
-rotation or a trip through the background.
+### What JVM tests deliberately do not cover
+
+A JVM unit test cannot exercise hardware codecs, ML Kit native models, or system intents. The following require a physical device or emulator (covered by `connectedDebugAndroidTest` and the outdoor checklist in `docs/field-beta-and-launch-checklist.md`):
+
+- `PostureAnalyzer.analyzeFormAuto()` with live ML Kit pose detection on real throws.
+- `SequentialFrameDecoder` (`MediaExtractor` + `MediaCodec` YUV420) across phone camera encodings and portrait/landscape rotations.
+- System camera capture via `FileProvider` (`CaptureVideo`), system photo picker (`PickVisualMedia`), and outdoor sunlight legibility.

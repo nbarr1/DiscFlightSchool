@@ -9,25 +9,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 Targeting Android `2.0.0` (`versionCode = 2`).
 
 ### Added
-- Native Kotlin + Jetpack Compose Android client (`disc_golf_android/`, split into pure JVM `:core` and Android `:app` modules) with automatic one-time `FlutterSharedPreferences` upgrade migration.
-- Plant throw phase mark and optional self-reported throw distance in Form Coach sessions (`PR #86`).
-- `THIRD_PARTY_NOTICES.md` covering Apache 2.0, Google ML Kit ToS, GPLv2+CE (`desugar_jdk_libs`), and EPL 1.0 (`junit`) license obligations.
-- `docs/studies/README.md` bibliographic index (DOIs/URLs and copyright attribution for all 11 Knowledge Base studies).
-- `docs/data-safety-answers.md` reproducible Google Play Console Data Safety answer key and PR maintenance checklist.
-- `CHANGELOG.md` and `.editorconfig` at the repository root.
+- Native Kotlin + Jetpack Compose Android client (`disc_golf_android/`, split into pure JVM `:core` and Android `:app` modules) unified around Form Coach, on-device Flight Tracking, Personal Bag, Disc Roulette, and Knowledge Base.
+- **Personal Bag & Offline Disc Catalog (M1, PR #100):** Bundled 356-mold offline `disc_catalog.json`, `BagRepository`, `MyBagScreen`, optional bag-aware Disc Roulette draws, and unified `ThrowSessionRepository` with lazy gzipped per-throw storage (`GzipFileThrowDetailStore`, `filesDir/throws/<id>.json.gz`).
+- **Automated 5-Phase Biomechanics & Drills (M2, PR #101):** Camera-plane-invariant 3-D trunk inclination (`AngleCalculator.trunkInclination3D`), 20° forehand spine ROM floor, crisp 3-frame smoothing, 5-phase `CompositeFormTargets` default scoring (including `plant` bracing), `AutoPhaseDetector` + `PostureAnalyzer.analyzeFormAuto` 1-tap automatic flow, top-3 prioritized cues, and 6 step-by-step drills in `knowledge_base.json` (38 articles total).
+- **Single-Pass Video Engine & Lean On-Device Flight Tracking (M3, PR #102):** Single-pass `MediaExtractor` + `MediaCodec` YUV420 `SequentialFrameDecoder`, zero-weight release-seeded `TripodMotionDiscDetector` + pluggable `DiscDetectorBackend` + OC-SORT `FlightTrackingPipeline` (with velocity-aware fast-launch and airborne-vs-stationary fixes in `Trajectory`), honest monocular `FlightMetricsAnalyzer`, 1-tap `GeometricSplineTracker` keyframe touch-up, and `Form`/`Flight`/`Both` `FlightTrackOverlay`.
+- **Unified Throw Review & History Analytics (M4, PR #103):** `FormFlightInsights` connecting body mechanics to flight outcomes, video-less Saved Replay Stage (`WorkbenchState.loadSavedSession`) so saved analytics survive deleting `.mp4` clips, multi-axis Throw History filters (`ThrowHistoryAnalytics`: Throw Type, Bag Disc, Flight Curve) with distance trends, and refreshed Home/Onboarding screens with live active-round resume.
+- **Launch Readiness & Instrumented UI Tests (M5):** 4 Compose `androidTest` UI suites (`OnboardingAndHomeUiTest`, `MyBagAndRoulettePersistenceUiTest`, `ThrowHistoryAndReviewUiTest`, `PrivacyPolicyUiTest`), CI `:app:assembleDebugAndroidTest` check, `< 100 MB` release AAB size guard in `.github/workflows/release-build.yml`, and `docs/field-beta-and-launch-checklist.md`.
+- `THIRD_PARTY_NOTICES.md`, `docs/studies/README.md`, `docs/data-safety-answers.md`, `PRODUCT.md`, `CHANGELOG.md`, and `.editorconfig`.
 
 ### Changed
-- Upgraded Android toolchain and dependencies: Gradle wrapper `9.9.4` (with verified `distributionSha256Sum` and Foojay toolchain resolver `1.0.0`), Android Gradle Plugin `9.5.3` (`compileSdk` `37.1`), Kotlin `2.5.0`, `kotlinx-serialization-json` `1.13.0`, Compose BOM `2026.12.00` (migrated dropdown call sites to Material 3 `1.5.0` `ExposedDropdownMenu` / `ExposedDropdownMenuAnchorType`), `core-ktx` `1.20.0`, `lifecycle-runtime-compose` `2.11.0`, `activity-compose` `1.13.0`, and `desugar_jdk_libs` `2.1.5` in the version catalog.
+- Eliminated synthetic `mockAngles`/`isMock` pose fallbacks in favor of honest failure diagnostics and filming tips, wired `WorkbenchState` and Disc Roulette `ActiveHoleDraft` process-death persistence, added in-app Delete Round UI, and removed `CAMERA`/`WRITE_EXTERNAL_STORAGE` manifest permissions (M0, PR #99).
+- Upgraded Android toolchain and dependencies: Gradle wrapper `9.9.4`, AGP `9.5.3` (`compileSdk` `37.1`), Kotlin `2.5.0`, `kotlinx-serialization-json` `1.13.0`, Compose BOM `2026.12.00`, `core-ktx` `1.20.0`, `lifecycle-runtime-compose` `2.11.0`, `activity-compose` `1.13.0`, and `desugar_jdk_libs` `2.1.5`.
 - Bumped Android app version to `versionCode = 2` and `versionName = "2.0.0"`.
-- Completed accessibility, WCAG contrast, TalkBack, landscape video layout, Material 3 color-role, and predictive Back polish passes (`PR #58`, `PR #84`).
-- Hardened GitHub Actions workflows (`.github/workflows/android-tests.yml`, `build.yml`, `release-build.yml`) with 40-character commit SHA action pins, `persist-credentials: false`, `concurrency`, `timeout-minutes: 30`, `:app:lintRelease` in CI, `pull_request` coverage on `build.yml`, `production` environment + `main`-only guard + pre-signing tests/lint + R8 `mapping.txt` upload on `release-build.yml`, and grouped Android/Gradle updates in `.github/dependabot.yml`.
-- Updated `scripts/test_android.sh` to resolve the repository root via `BASH_SOURCE[0]` so it runs cleanly from any working directory, renamed `.github/PULL_REQUEST_TEMPLATE.MD` to `.github/pull_request_template.md`, and expanded root `.gitignore`.
+- Hardened GitHub Actions workflows with 40-character SHA pins, `:app:lintRelease`, `:app:assembleDebugAndroidTest`, R8 `release-build-check`, `< 100 MB` AAB footprint guard, and `production`-gated `signed-bundle` upload.
 
 ### Removed
-- Deprecated `androidx.security:security-crypto` dependency and unused `SecretStore` / `InMemorySecretStore` / `EncryptedSecretStore` / `AppContainer.secretStore` plumbing, plus 7 unused direct dependencies (`documentfile`, `lifecycle-runtime-ktx`, `lifecycle-viewmodel-compose`, `ui-tooling`, `ui-tooling-preview`, `androidx-junit`, `espresso-core`) and duplicate `kotlinx-serialization-json` declaration in `:app`.
-- Flight tracking screens and Python `server/` training service (`PR #83`, archived for future rebuild in `docs/flight-tracking-rebuild-reference.md`).
-- Claude-powered AI search; the Knowledge Base now searches the local bundled research JSON 100% offline.
-- Redistributed third-party research PDFs and text extracts under `docs/studies/` (replaced by `docs/studies/README.md`), vendored `.claude/` and `.github/{hooks,agents,skills}/impeccable*` files (including opaque ELF binaries), and stale `.vscode/launch.json`.
+- Legacy Flutter `SharedPreferences` upgrade migration (`FlutterPreferences`, `migrateFlutterPreferences`), legacy single-`challenge` parsing, and `PostureMath.mockAngles` synthetic fallback (M0, PR #99).
+- Deprecated `androidx.security:security-crypto`, unused direct dependencies, Python `server/` training service, Claude AI search, and redistributed third-party research PDFs.
 
 ## [1.1.0] - 2026-04-05
 
