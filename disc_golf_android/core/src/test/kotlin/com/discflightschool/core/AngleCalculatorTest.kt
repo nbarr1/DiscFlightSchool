@@ -160,6 +160,44 @@ class AngleCalculatorTest {
         assertTrue(x.isNaN())
     }
 
+    // ── trunkInclination3D ───────────────────────────────────────────────
+
+    @Test
+    fun `trunkInclination3D is 90 when upright and camera-plane-invariant across X, Z, and 3_4 oblique leans`() {
+        val upright = AngleCalculator.trunkInclination3D(
+            rightShoulder = Vec3(1.0, 0.0, 0.0),
+            leftShoulder = Vec3(-1.0, 0.0, 0.0),
+            rightHip = Vec3(1.0, 10.0, 0.0),
+            leftHip = Vec3(-1.0, 10.0, 0.0),
+        )
+        assertEquals(90.0, upright, 1e-6)
+
+        // 45° lean purely in X (side view) vs purely in Z (behind-tee) vs diagonal (3/4 rear)
+        // must all produce the exact same 45° trunk inclination.
+        val leanX = AngleCalculator.trunkInclination3D(
+            rightShoulder = Vec3(11.0, 0.0, 0.0),
+            leftShoulder = Vec3(9.0, 0.0, 0.0),
+            rightHip = Vec3(1.0, 10.0, 0.0),
+            leftHip = Vec3(-1.0, 10.0, 0.0),
+        )
+        val leanZ = AngleCalculator.trunkInclination3D(
+            rightShoulder = Vec3(1.0, 0.0, 10.0),
+            leftShoulder = Vec3(-1.0, 0.0, 10.0),
+            rightHip = Vec3(1.0, 10.0, 0.0),
+            leftHip = Vec3(-1.0, 10.0, 0.0),
+        )
+        val d = 10.0 / kotlin.math.sqrt(2.0)
+        val leanOblique = AngleCalculator.trunkInclination3D(
+            rightShoulder = Vec3(1.0 + d, 0.0, d),
+            leftShoulder = Vec3(-1.0 + d, 0.0, d),
+            rightHip = Vec3(1.0, 10.0, 0.0),
+            leftHip = Vec3(-1.0, 10.0, 0.0),
+        )
+        assertEquals(45.0, leanX, 1e-6)
+        assertEquals(45.0, leanZ, 1e-6)
+        assertEquals(45.0, leanOblique, 1e-6)
+    }
+
     // ── catmullRom ───────────────────────────────────────────────────────
 
     @Test

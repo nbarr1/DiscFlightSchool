@@ -199,6 +199,27 @@ class SkeletonOverlayTest {
     }
 
     @Test
+    fun `composite 5-phase targets include plant and color 3D power pocket green`() {
+        val compositeIdeals = com.discflightschool.core.posture.CompositeFormTargets.phaseIdeals(ThrowTypes.BACKHAND)
+        val marks = mapOf(
+            "reach_back" to 2,
+            ProBaselineDatabase.PLANT to 6,
+            "power_pocket" to 10,
+            "release" to 15,
+            "follow_through" to 20,
+        )
+        val atPlant = SkeletonOverlay.resolvePhaseTargets(6, 25, ThrowTypes.BACKHAND, marks, compositeIdeals)
+        assertEquals(
+            compositeIdeals.getValue(ProBaselineDatabase.PLANT).getValue("rightKneeAngle"),
+            atPlant.getValue("rightKneeAngle"),
+            1e-9,
+        )
+        val atPocket = SkeletonOverlay.resolvePhaseTargets(10, 25, ThrowTypes.BACKHAND, marks, compositeIdeals)
+        assertEquals(AppColors.Good, SkeletonOverlay.angleColor("rightElbowAngle", 88.0, atPocket))
+        assertEquals(AppColors.Good, SkeletonOverlay.angleColor("rightShoulderAngle", 90.0, atPocket))
+    }
+
+    @Test
     fun `angleColor handles non-finite inputs, boundaries, custom targets, and signed xFactor`() {
         assertEquals(AppColors.Muted, SkeletonOverlay.angleColor("rightElbowAngle", null))
         assertEquals(AppColors.Muted, SkeletonOverlay.angleColor("rightElbowAngle", Double.NaN))

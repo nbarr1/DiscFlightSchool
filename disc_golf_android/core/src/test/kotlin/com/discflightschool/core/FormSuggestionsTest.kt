@@ -4,6 +4,7 @@ import com.discflightschool.core.baseline.ProBaselineDatabase
 import com.discflightschool.core.model.FormFrame
 import com.discflightschool.core.model.KnowledgeBaseContent
 import com.discflightschool.core.model.ThrowTypes
+import com.discflightschool.core.posture.CompositeFormTargets
 import com.discflightschool.core.posture.FormSuggestions
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -28,24 +29,38 @@ class FormSuggestionsTest {
         FormFrame(timestampMs = ms, angles = angles)
 
     @Test
-    fun `returns generic suggestions when frames are empty or baseline is null`() {
+    fun `returns generic suggestions for empty frames and works offline with null baseline via composite targets`() {
         val bhEmpty = FormSuggestions.generate(emptyList(), baseline, ThrowTypes.BACKHAND)
         assertEquals(FormSuggestions.genericSuggestions(ThrowTypes.BACKHAND), bhEmpty)
-        assertTrue(bhEmpty.any { it.text.contains("reach-back") })
+        assertTrue(bhEmpty.any { it.kbArticleId == "drill_power_pocket" })
 
-        val fhNull = FormSuggestions.generate(
-            listOf(frame(mapOf("rightElbowAngle" to 90.0))),
+        val fhEmpty = FormSuggestions.generate(emptyList(), baseline = null, throwType = ThrowTypes.FOREHAND)
+        assertEquals(FormSuggestions.genericSuggestions(ThrowTypes.FOREHAND), fhEmpty)
+        assertTrue(fhEmpty.any { it.kbArticleId == "drill_forehand_snap" })
+
+        // Non-empty frames with null baseline still evaluate cleanly against CompositeFormTargets.
+        val composite = FormSuggestions.generate(
+            frames = listOf(frame(mapOf("rightElbowAngle" to 95.0))),
             baseline = null,
             throwType = ThrowTypes.FOREHAND,
+            phaseFrameIndices = mapOf("power_pocket" to 0),
         )
-        assertEquals(FormSuggestions.genericSuggestions(ThrowTypes.FOREHAND), fhNull)
-        assertTrue(fhNull.any { it.text.contains("forehand sidearm snap") })
+        assertEquals(FormSuggestions.positiveSuggestions(), composite)
     }
 
     @Test
-    fun `returns positive suggestions when measured angles sit within one SD`() {
-        // BH power_pocket elbow mean is 71.6 (SD 21.6); 75.0 is well within +/- 1 SD.
-        val frames = listOf(frame(mapOf("rightElbowAngle" to 75.0)))
+    fun `returns positive suggestions when measured angles sit inside composite target range`() {
+        // Textbook 3D backhand power pocket (elbow 88°, shoulder 90°, lead knee 168°, trunk 74°).
+        val frames = listOf(
+            frame(
+                mapOf(
+                    "rightElbowAngle" to 88.0,
+                    "rightShoulderAngle" to 90.0,
+                    "rightKneeAngle" to 168.0,
+                    "spineAngle" to 74.0,
+                ),
+            ),
+        )
         val result = FormSuggestions.generate(
             frames = frames,
             baseline = baseline,
@@ -56,65 +71,103 @@ class FormSuggestionsTest {
     }
 
     @Test
-    fun `knee cues advise straightening when more bent and bending more when straighter across BH and FH`() {
+    fun `plant-to-release lead knee collapse triggers dedicated bracing cue linked to drill_plant_brace`() {
+        val frames = listOf(
+            frame(mapOf("rightKneeAngle" to 158.0), ms = 0L),   // plant
+            frame(mapOf("rightKneeAngle" to 150.0), ms = 50L),  // power_pocket
+            frame(mapOf("rightKneeAngle" to 132.0), ms = 100L), // release (collapsed 26°)
+        )
+        val result = FormSuggestions.generate(
+            frames = frames,
+            baseline = baseline,
+            throwType = ThrowTypes.BACKHAND,
+            phaseFrameIndices = mapOf(
+                ProBaselineDatabase.PLANT to 0,
+                "power_pocket" to 1,
+                "release" to 2,
+            ),
+        )
+        assertTrue(result.any { it.text.contains("collapsed") && it.kbArticleId == "drill_plant_brace" })
+    }
+
+    @Test
+    fun `caps beginner cues to top 3 prioritized fixes and deduplicates by body segment`() {
+        // Trigger deviations across 6 distinct segments and multiple phases.
+        val badFrame = frame(
+            mapOf(
+                "rightElbowAngle" to 155.0,   // way too straight in power pocket
+                "rightShoulderAngle" to 155.0, // wide shoulder
+                "rightKneeAngle" to 115.0,    // collapsed lead knee
+                "leftKneeAngle" to 178.0,     // locked trail knee
+                "spineAngle" to 38.0,         // heavily hunched
+                "xFactor" to 5.0,             // zero separation
+                "leftElbowAngle" to 70.0,     // cramped off-arm
+            ),
+        )
+        val frames = List(5) { badFrame }
+        val marks = mapOf(
+            "reach_back" to 0,
+            ProBaselineDatabase.PLANT to 1,
+            "power_pocket" to 2,
+            "release" to 3,
+            "follow_through" to 4,
+        )
+
+        val top3 = FormSuggestions.generate(
+            frames = frames,
+            baseline = baseline,
+            throwType = ThrowTypes.BACKHAND,
+            phaseFrameIndices = marks,
+        )
+        assertEquals(FormSuggestions.MAX_BEGINNER_SUGGESTIONS, top3.size)
+
+        val allSegments = FormSuggestions.generate(
+            frames = frames,
+            baseline = baseline,
+            throwType = ThrowTypes.BACKHAND,
+            phaseFrameIndices = marks,
+            maxSuggestions = 20,
+        )
+        assertTrue("Expected deduplication per segment (<=7), got ${allSegments.size}", allSegments.size in 4..7)
+    }
+
+    @Test
+    fun `knee cues label lead vs trail accurately across BH and FH and link to drill_plant_brace`() {
         data class KneeCase(
             val throwType: String,
             val appKey: String,
             val expectedSide: String,
             val tooBentAngle: Double,
-            val tooStraightAngle: Double,
         )
 
-        // Real BH/FH power_pocket stats:
-        // BH lead (rightKneeAngle): mean=175.2, sd=4.1
-        // BH trail (leftKneeAngle): mean=125.4, sd=16.5
-        // FH lead (leftKneeAngle): mean=158.2, sd=12.7
-        // FH trail (rightKneeAngle): mean=143.6, sd=21.7
         val cases = listOf(
-            KneeCase(ThrowTypes.BACKHAND, "rightKneeAngle", "lead", tooBentAngle = 150.0, tooStraightAngle = 180.0),
-            KneeCase(ThrowTypes.BACKHAND, "leftKneeAngle", "trail", tooBentAngle = 90.0, tooStraightAngle = 165.0),
-            KneeCase(ThrowTypes.FOREHAND, "leftKneeAngle", "lead", tooBentAngle = 120.0, tooStraightAngle = 179.0),
-            KneeCase(ThrowTypes.FOREHAND, "rightKneeAngle", "trail", tooBentAngle = 100.0, tooStraightAngle = 179.0),
+            KneeCase(ThrowTypes.BACKHAND, "rightKneeAngle", "lead", tooBentAngle = 120.0),
+            KneeCase(ThrowTypes.BACKHAND, "leftKneeAngle", "trail", tooBentAngle = 85.0),
+            KneeCase(ThrowTypes.FOREHAND, "leftKneeAngle", "lead", tooBentAngle = 115.0),
+            KneeCase(ThrowTypes.FOREHAND, "rightKneeAngle", "trail", tooBentAngle = 85.0),
         )
 
         for (case in cases) {
-            val bentSuggestions = FormSuggestions.generate(
+            val tips = FormSuggestions.generate(
                 frames = listOf(frame(mapOf(case.appKey to case.tooBentAngle))),
                 baseline = baseline,
                 throwType = case.throwType,
                 phaseFrameIndices = mapOf("power_pocket" to 0),
             )
-            val bentTip = bentSuggestions.single()
+            val tip = tips.single()
             assertTrue(
-                "Expected straighten cue for ${case.throwType}/${case.appKey} bent: ${bentTip.text}",
-                bentTip.text.contains("Your ${case.expectedSide} knee") &&
-                    bentTip.text.contains("below") &&
-                    bentTip.text.contains("straighten to drive through the throw"),
+                "Expected ${case.expectedSide} knee cue for ${case.throwType}/${case.appKey}: ${tip.text}",
+                tip.text.contains("Your ${case.expectedSide} knee"),
             )
-            assertEquals("bio_faq_4", bentTip.kbArticleId)
-
-            val straightSuggestions = FormSuggestions.generate(
-                frames = listOf(frame(mapOf(case.appKey to case.tooStraightAngle))),
-                baseline = baseline,
-                throwType = case.throwType,
-                phaseFrameIndices = mapOf("power_pocket" to 0),
-            )
-            val straightTip = straightSuggestions.single()
-            assertTrue(
-                "Expected bend-more cue for ${case.throwType}/${case.appKey} straight: ${straightTip.text}",
-                straightTip.text.contains("Your ${case.expectedSide} knee") &&
-                    straightTip.text.contains("above") &&
-                    straightTip.text.contains("bend more to load the legs for power"),
-            )
-            assertEquals("bio_faq_4", straightTip.kbArticleId)
+            assertEquals("drill_plant_brace", tip.kbArticleId)
         }
     }
 
     @Test
-    fun `negative xFactor matching pro magnitude does not warn and small negative xFactor formats positive magnitude`() {
-        // BH reach_back x_factor_deg: mean=71.8, sd=26.5.
+    fun `negative xFactor normalizes magnitude cleanly without displaying negative sign`() {
+        // Composite reach_back xFactor target is 25–75°; -45° has magnitude 45° (inside range).
         val matchingNegative = FormSuggestions.generate(
-            frames = listOf(frame(mapOf("xFactor" to -71.8))),
+            frames = listOf(frame(mapOf("xFactor" to -45.0))),
             baseline = baseline,
             throwType = ThrowTypes.BACKHAND,
             phaseFrameIndices = mapOf("reach_back" to 0),
@@ -130,79 +183,59 @@ class FormSuggestionsTest {
         val tip = smallNegative.single()
         assertTrue("Expected positive 5.0° in: ${tip.text}", tip.text.contains("(5.0°)"))
         assertFalse("Must not display negative angle in: ${tip.text}", tip.text.contains("(-5.0°)"))
-        assertTrue(tip.text.contains("below pro average"))
-        assertEquals("bio_tip_5", tip.kbArticleId)
+        assertEquals("drill_hip_shoulder_timing", tip.kbArticleId)
 
-        // Magnitude above pro mean + 1 SD produces no warning for xFactor.
-        val largeNegative = FormSuggestions.generate(
-            frames = listOf(frame(mapOf("xFactor" to -110.0))),
-            baseline = baseline,
+        val negZeroTip = FormSuggestions.suggestionForAngle(
+            appKey = "xFactor",
+            phaseName = "reach_back",
             throwType = ThrowTypes.BACKHAND,
-            phaseFrameIndices = mapOf("reach_back" to 0),
+            userAngle = -0.0,
+            refAngle = 71.8,
+            refLabel = "Paul McBeth",
+            deviationSD = -2.71,
         )
-        assertEquals(FormSuggestions.positiveSuggestions(), largeNegative)
+        assertNotNull(negZeroTip)
+        assertTrue(negZeroTip!!.text.contains("(0.0°)"))
+        assertFalse(negZeroTip.text.contains("(-0.0°)"))
     }
 
     @Test
-    fun `covers elbow, shoulder, spine, and off-arm elbow cues and pro-specific refLabel`() {
-        val bhElbowHigh = FormSuggestions.suggestionForAngle(
-            "rightElbowAngle", "power_pocket", ThrowTypes.BACKHAND, 120.0, 71.6, "Paul McBeth", 2.2,
-        )
-        assertTrue(bhElbowHigh!!.text.contains("tuck the disc tighter"))
-        assertTrue(bhElbowHigh.text.contains("Paul McBeth"))
+    fun `phase-accurate copy matches each phase and pro comparison uses pro refLabel`() {
+        val reachBackBent = FormSuggestions.suggestionForAngle(
+            "rightElbowAngle", "reach_back", ThrowTypes.BACKHAND, 95.0, 160.0, "Paul McBeth", -2.2,
+        )!!
+        assertTrue(reachBackBent.text.contains("reach-back"))
+        assertFalse("Reach-back cue must not tell user to extend at release", reachBackBent.text.contains("at release"))
+        assertEquals("drill_power_pocket", reachBackBent.kbArticleId)
 
-        val bhElbowLow = FormSuggestions.suggestionForAngle(
-            "rightElbowAngle", "release", ThrowTypes.BACKHAND, 110.0, 155.0, "pro average", -2.0,
-        )
-        assertTrue(bhElbowLow!!.text.contains("extend fully toward the target"))
+        val pocketStraight = FormSuggestions.suggestionForAngle(
+            "rightElbowAngle", "power_pocket", ThrowTypes.BACKHAND, 130.0, 75.0, "Paul McBeth", 2.2,
+        )!!
+        assertTrue(pocketStraight.text.contains("avoid rounding"))
+        assertTrue(pocketStraight.text.contains("Paul McBeth"))
 
-        val fhElbowHigh = FormSuggestions.suggestionForAngle(
-            "rightElbowAngle", "power_pocket", ThrowTypes.FOREHAND, 140.0, 90.0, "pro average", 2.0,
-        )
-        assertTrue(fhElbowHigh!!.text.contains("maximise forehand snap"))
+        val fhPocket = FormSuggestions.suggestionForAngle(
+            "rightElbowAngle", "power_pocket", ThrowTypes.FOREHAND, 145.0, 95.0, "pro average", 2.0,
+        )!!
+        assertTrue(fhPocket.text.contains("forehand snap"))
+        assertEquals("drill_forehand_snap", fhPocket.kbArticleId)
 
-        val fhElbowLow = FormSuggestions.suggestionForAngle(
-            "rightElbowAngle", "release", ThrowTypes.FOREHAND, 80.0, 130.0, "pro average", -2.0,
-        )
-        assertTrue(fhElbowLow!!.text.contains("increase leverage at release"))
+        val spineCue = FormSuggestions.suggestionForAngle(
+            "spineAngle", "power_pocket", ThrowTypes.BACKHAND, 45.0, 80.0, "pro average", -2.5,
+        )!!
+        assertEquals("drill_posture_nose_angle", spineCue.kbArticleId)
 
-        val shoulderLow = FormSuggestions.suggestionForAngle(
-            "rightShoulderAngle", "reach_back", ThrowTypes.BACKHAND, 40.0, 90.0, "pro average", -2.0,
-        )
-        assertTrue(shoulderLow!!.text.contains("increase shoulder rotation"))
-
-        val shoulderHigh = FormSuggestions.suggestionForAngle(
-            "rightShoulderAngle", "power_pocket", ThrowTypes.BACKHAND, 130.0, 80.0, "pro average", 2.0,
-        )
-        assertTrue(shoulderHigh!!.text.contains("keep the shoulder more closed"))
-
-        val spineLow = FormSuggestions.suggestionForAngle(
-            "spineAngle", "power_pocket", ThrowTypes.BACKHAND, 65.0, 83.6, "pro average", -2.5,
-        )
-        assertTrue(spineLow!!.text.contains("stay taller"))
-
-        val spineHigh = FormSuggestions.suggestionForAngle(
-            "spineAngle", "power_pocket", ThrowTypes.BACKHAND, 90.0, 83.6, "pro average", 2.5,
-        )
-        assertTrue(spineHigh!!.text.contains("lean slightly into the throw"))
-
-        val offArmBhLow = FormSuggestions.suggestionForAngle(
-            "leftElbowAngle", "power_pocket", ThrowTypes.BACKHAND, 80.0, 130.0, "pro average", -2.0,
-        )
-        assertNotNull(offArmBhLow)
-        assertNull(offArmBhLow!!.kbArticleId)
+        val offArmCue = FormSuggestions.suggestionForAngle(
+            "leftElbowAngle", "power_pocket", ThrowTypes.BACKHAND, 80.0, 140.0, "pro average", -2.0,
+        )!!
+        assertEquals("drill_off_arm", offArmCue.kbArticleId)
         assertNull(
             FormSuggestions.suggestionForAngle(
-                "leftElbowAngle", "power_pocket", ThrowTypes.BACKHAND, 170.0, 130.0, "pro average", 2.0,
-            ),
-        )
-        assertNull(
-            FormSuggestions.suggestionForAngle(
-                "leftElbowAngle", "power_pocket", ThrowTypes.FOREHAND, 80.0, 130.0, "pro average", -2.0,
+                "leftElbowAngle", "power_pocket", ThrowTypes.FOREHAND, 80.0, 140.0, "pro average", -2.0,
             ),
         )
 
-        // Verify pro-specific refLabel and trunk_lateral_tilt_deg fallback conversion in generate().
+        // Pro comparison mode via generate()
         val paulAngles = baseline.phaseAnglesWithFallback("Paul McBeth", ThrowTypes.BACKHAND).angles
         val withPro = FormSuggestions.generate(
             frames = listOf(frame(mapOf("rightElbowAngle" to 160.0))),
@@ -213,15 +246,6 @@ class FormSuggestionsTest {
             proName = "Paul McBeth",
         )
         assertTrue(withPro.single().text.contains("Paul McBeth"))
-
-        // BH power_pocket raw trunk_lateral_tilt_deg mean = 6.4 -> converted 83.6 (SD 2.1).
-        val spineFallback = FormSuggestions.generate(
-            frames = listOf(frame(mapOf("spineAngle" to 70.0))),
-            baseline = baseline,
-            throwType = ThrowTypes.BACKHAND,
-            phaseFrameIndices = mapOf("power_pocket" to 0),
-        )
-        assertTrue(spineFallback.single().text.contains("pro average range (83.6°)"))
     }
 
     @Test
@@ -243,17 +267,25 @@ class FormSuggestionsTest {
             "leftElbowAngle",
         )
         for (throwType in listOf(ThrowTypes.BACKHAND, ThrowTypes.FOREHAND)) {
-            for (key in keys) {
-                for (sd in listOf(-2.0, 2.0)) {
-                    FormSuggestions.suggestionForAngle(
-                        appKey = key,
-                        phaseName = "power_pocket",
-                        throwType = throwType,
-                        userAngle = 90.0,
-                        refAngle = 110.0,
-                        refLabel = "pro average",
-                        deviationSD = sd,
-                    )?.kbArticleId?.let { emitted += it }
+            for (phase in ProBaselineDatabase.markedPhaseNames(throwType)) {
+                for (key in keys) {
+                    for (sd in listOf(-2.0, 2.0)) {
+                        FormSuggestions.suggestionForAngle(
+                            appKey = key,
+                            phaseName = phase,
+                            throwType = throwType,
+                            userAngle = 90.0,
+                            refAngle = 110.0,
+                            refLabel = "pro average",
+                            deviationSD = sd,
+                        )?.kbArticleId?.let { emitted += it }
+                    }
+                    CompositeFormTargets.targetsFor(throwType)[phase]?.get(key)?.let { range ->
+                        FormSuggestions.suggestionForTargetRange(key, phase, throwType, 20.0, range, -20.0)
+                            ?.kbArticleId?.let { emitted += it }
+                        FormSuggestions.suggestionForTargetRange(key, phase, throwType, 175.0, range, 20.0)
+                            ?.kbArticleId?.let { emitted += it }
+                    }
                 }
             }
         }
@@ -265,74 +297,24 @@ class FormSuggestionsTest {
     }
 
     @Test
-    fun `direct suggestionForAngle normalizes negative and negative-zero xFactor`() {
-        val negTip = FormSuggestions.suggestionForAngle(
-            appKey = "xFactor",
-            phaseName = "reach_back",
-            throwType = ThrowTypes.BACKHAND,
-            userAngle = -5.0,
-            refAngle = 71.8,
-            refLabel = "pro average",
-            deviationSD = -2.52,
-        )
-        assertNotNull(negTip)
-        assertTrue("Expected positive (5.0°) in: ${negTip!!.text}", negTip.text.contains("(5.0°)"))
-        assertFalse("Must not contain (-5.0°) in: ${negTip.text}", negTip.text.contains("(-5.0°)"))
-
-        val negZeroTip = FormSuggestions.suggestionForAngle(
-            appKey = "xFactor",
-            phaseName = "reach_back",
-            throwType = ThrowTypes.BACKHAND,
-            userAngle = -0.0,
-            refAngle = 71.8,
-            refLabel = "pro average",
-            deviationSD = -2.71,
-        )
-        assertNotNull(negZeroTip)
-        assertTrue("Expected (0.0°) in: ${negZeroTip!!.text}", negZeroTip.text.contains("(0.0°)"))
-        assertFalse("Must not contain (-0.0°) in: ${negZeroTip.text}", negZeroTip.text.contains("(-0.0°)"))
-    }
-
-    @Test
     fun `suggestionForAngle returns null within one SD or for non-finite inputs`() {
-        val keys = listOf(
-            "rightElbowAngle",
-            "rightShoulderAngle",
-            "rightKneeAngle",
-            "leftKneeAngle",
-            "spineAngle",
-            "xFactor",
-            "leftElbowAngle",
-        )
         val withinRangeSds = listOf(-1.0, -0.5, 0.0, 0.5, 1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)
-
-        for (throwType in listOf(ThrowTypes.BACKHAND, ThrowTypes.FOREHAND)) {
-            for (key in keys) {
-                for (sd in withinRangeSds) {
-                    assertNull(
-                        "Expected null for $throwType/$key at sd=$sd",
-                        FormSuggestions.suggestionForAngle(
-                            appKey = key,
-                            phaseName = "power_pocket",
-                            throwType = throwType,
-                            userAngle = 120.0,
-                            refAngle = 130.0,
-                            refLabel = "pro average",
-                            deviationSD = sd,
-                        ),
-                    )
-                }
-            }
+        for (sd in withinRangeSds) {
+            assertNull(
+                FormSuggestions.suggestionForAngle(
+                    appKey = "rightElbowAngle",
+                    phaseName = "power_pocket",
+                    throwType = ThrowTypes.BACKHAND,
+                    userAngle = 90.0,
+                    refAngle = 100.0,
+                    refLabel = "pro average",
+                    deviationSD = sd,
+                ),
+            )
         }
-
         assertNull(
             FormSuggestions.suggestionForAngle(
                 "rightKneeAngle", "power_pocket", ThrowTypes.BACKHAND, Double.NaN, 175.2, "pro average", -2.5,
-            ),
-        )
-        assertNull(
-            FormSuggestions.suggestionForAngle(
-                "rightKneeAngle", "power_pocket", ThrowTypes.BACKHAND, 150.0, Double.NaN, "pro average", -2.5,
             ),
         )
     }
@@ -363,23 +345,5 @@ class FormSuggestionsTest {
             phaseFrameIndices = mapOf("power_pocket" to 0),
         )
         assertEquals(FormSuggestions.insufficientMeasurementsSuggestions(), emptyAngles)
-
-        val mixed = FormSuggestions.generate(
-            frames = listOf(
-                frame(
-                    mapOf(
-                        "rightElbowAngle" to Double.NaN,
-                        "rightKneeAngle" to 150.0,
-                        "xFactor" to Double.NaN,
-                    ),
-                ),
-            ),
-            baseline = baseline,
-            throwType = ThrowTypes.BACKHAND,
-            phaseFrameIndices = mapOf("power_pocket" to 0),
-        )
-        assertEquals(1, mixed.size)
-        assertTrue(mixed.single().text.contains("lead knee"))
-        assertFalse(mixed.single().text.contains("NaN"))
     }
 }

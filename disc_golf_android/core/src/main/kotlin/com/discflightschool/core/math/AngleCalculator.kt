@@ -163,6 +163,37 @@ object AngleCalculator {
         return if (cross(sFlat, hFlat).y >= 0) angle else -angle
     }
 
+    /**
+     * Camera-plane-invariant 3-D trunk inclination relative to horizontal:
+     * `90°` is upright, lower values indicate leaning forward or laterally
+     * (e.g. a hyzer hinge or forehand lean).
+     *
+     * Uses horizontal displacement `sqrt(dx^2 + dz^2)` against vertical rise
+     * (`hipMid.y - shoulderMid.y`, since ML Kit Y points downward) so a 3/4
+     * rear-oblique camera measures true trunk tilt regardless of torso yaw.
+     */
+    fun trunkInclination3D(
+        rightShoulder: Vec3,
+        leftShoulder: Vec3,
+        rightHip: Vec3,
+        leftHip: Vec3,
+    ): Double {
+        val shoulderMidX = (rightShoulder.x + leftShoulder.x) / 2.0
+        val shoulderMidY = (rightShoulder.y + leftShoulder.y) / 2.0
+        val shoulderMidZ = (rightShoulder.z + leftShoulder.z) / 2.0
+        val hipMidX = (rightHip.x + leftHip.x) / 2.0
+        val hipMidY = (rightHip.y + leftHip.y) / 2.0
+        val hipMidZ = (rightHip.z + leftHip.z) / 2.0
+
+        val dx = shoulderMidX - hipMidX
+        val dy = hipMidY - shoulderMidY // y-down in ML Kit coords -> positive when shoulders above hips
+        val dz = shoulderMidZ - hipMidZ
+        val horiz = sqrt(dx * dx + dz * dz)
+        if (horiz == 0.0 && dy == 0.0) return Double.NaN
+        val tiltFromVertical = atan2(horiz, dy) * RAD_TO_DEG
+        return (90.0 - abs(tiltFromVertical)).coerceIn(0.0, 90.0)
+    }
+
     // ---------------------------------------------------------------------
     // Catmull-Rom spline interpolation
     // ---------------------------------------------------------------------

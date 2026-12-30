@@ -1,29 +1,38 @@
 package com.discflightschool.app.ui.screens.formcoach
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PersonSearch
@@ -43,6 +52,7 @@ import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +82,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -97,16 +111,16 @@ import com.discflightschool.app.video.rememberVideoPlayer
 import com.discflightschool.core.baseline.ProBaselineDatabase
 import com.discflightschool.core.model.FormAnalysis
 import com.discflightschool.core.model.ThrowTypes
+import com.discflightschool.core.posture.AutoPhaseDetector
 import com.discflightschool.core.posture.FormSuggestion
 import kotlinx.coroutines.launch
 
 /**
- * The result of a form analysis: the throw with its skeleton drawn on, how it
- * scored against a pro, and what to work on.
- *
- * Phase verification runs first when the user marked phases. The score depends
- * on the landmarks being right, so the frames that matter most get checked — and
- * corrected — before any number is presented as a measurement.
+ * Beginner-first form analysis screen: automatically locates the throw window
+ * and five throw phases, scores immediately against composite 3-D target ranges
+ * (with optional pro comparison), surfaces the top 1–3 actionable fixes linked
+ * to step-by-step drills, and keeps raw angle waveforms and manual trim/phase/
+ * pose overrides neatly tucked into expandable sections.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +128,8 @@ fun PostureAnalysisScreen(
     onBack: () -> Unit,
     onOpenPhaseComparison: () -> Unit,
     onOpenPoseCorrection: (initialFrame: Int) -> Unit,
+    onOpenTrim: () -> Unit = {},
+    onOpenPhaseSelector: () -> Unit = {},
     onOpenArticle: (String) -> Unit,
 ) {
     val container = LocalAppContainer.current
@@ -161,6 +177,8 @@ fun PostureAnalysisScreen(
     var analysisProgress by remember { mutableFloatStateOf(0f) }
     var showSkeleton by remember { mutableStateOf(true) }
     var showThresholds by remember { mutableStateOf(true) }
+    var showDetailedAngles by remember { mutableStateOf(false) }
+    var showFineTune by remember { mutableStateOf(false) }
     var currentFrame by remember { mutableIntStateOf(0) }
     var proMenuExpanded by remember { mutableStateOf(false) }
     var discMenuExpanded by remember { mutableStateOf(false) }
@@ -170,39 +188,61 @@ fun PostureAnalysisScreen(
     val analysis = workbench.analysis
 
     val startMs = workbench.analysisStartMs
-    val sortedPhases = remember(workbench.phaseFrameIndices) {
-        workbench.phaseFrameIndices.entries.sortedBy { it.value }
+    val orderedPhases = remember(workbench.throwType, workbench.phaseFrameIndices) {
+        val order = ProBaselineDatabase.markedPhaseNames(workbench.throwType)
+        order.mapNotNull { phase -> workbench.phaseFrameIndices[phase]?.let { phase to it } }
     }
-    val verificationIndex = workbench.verificationIndex
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(videoPath, workbench.analysis == null) {
         container.knowledgeBaseRepository.load()
 
         if (workbench.analysis == null) {
             isAnalyzing = true
-            val result = container.postureAnalyzer.analyzeForm(
-                videoPath = videoPath,
-                // The cache, not the files directory: frames orphaned by a
-                // process killed mid-analysis are then the system's to reclaim.
-                cacheDir = context.cacheDir,
-                startMs = startMs,
-                endMs = workbench.analysisEndMs.takeIf { it > startMs },
-                frameCount = workbench.analysisFrameCount.takeIf { it > 0 } ?: 30,
-                isLeftHanded = workbench.isLeftHanded,
-                onProgress = { analysisProgress = it },
-            )
-            workbench.analysis = result
+            analysisProgress = 0f
+            val hasManualTrim = workbench.analysisEndMs > workbench.analysisStartMs
+            if (hasManualTrim) {
+                val result = container.postureAnalyzer.analyzeForm(
+                    videoPath = videoPath,
+                    cacheDir = context.cacheDir,
+                    startMs = workbench.analysisStartMs,
+                    endMs = workbench.analysisEndMs,
+                    frameCount = workbench.analysisFrameCount.takeIf { it > 0 } ?: 60,
+                    isLeftHanded = workbench.isLeftHanded,
+                    onProgress = { analysisProgress = it },
+                )
+                workbench.analysis = result
+                if (!result.isFailed && result.frames.isNotEmpty() && workbench.phaseFrameIndices.isEmpty()) {
+                    workbench.phaseFrameIndices = AutoPhaseDetector.detectPhases(
+                        frames = result.frames,
+                        throwType = workbench.throwType,
+                        isLeftHanded = workbench.isLeftHanded,
+                    ).phaseFrameIndices
+                }
+            } else {
+                val durationMs = container.frameExtractor.durationMs(videoPath)
+                val autoResult = container.postureAnalyzer.analyzeFormAuto(
+                    videoPath = videoPath,
+                    cacheDir = context.cacheDir,
+                    throwType = workbench.throwType,
+                    isLeftHanded = workbench.isLeftHanded,
+                    videoDurationMs = durationMs,
+                    onProgress = { analysisProgress = it },
+                )
+                workbench.analysisStartMs = autoResult.startMs
+                workbench.analysisEndMs = autoResult.endMs
+                workbench.analysisFrameCount = autoResult.analysis.frames.size
+                workbench.analysis = autoResult.analysis
+                autoResult.autoPhases?.let { workbench.phaseFrameIndices = it.phaseFrameIndices }
+            }
             isAnalyzing = false
-
             controller.refreshDerived(persistHistory = true)
-            controller.startVerificationIfNeeded()
         } else {
             controller.refreshDerived(persistHistory = true)
         }
     }
 
     // Keep the skeleton in step with playback.
-    LaunchedEffect(playback.positionMs, analysis) {
+    LaunchedEffect(playback.positionMs, analysis, startMs) {
         val frames = analysis?.frames ?: return@LaunchedEffect
         if (frames.isEmpty()) return@LaunchedEffect
         if (playback.positionMs < startMs) return@LaunchedEffect
@@ -219,18 +259,18 @@ fun PostureAnalysisScreen(
         player.seekTo(startMs + clamped * FrameExtractor.POSE_INTERVAL_MS)
     }
 
-    // A clip is usually trimmed to start after the throw begins, so the file
-    // opens on footage the analysis never measured. Land on the first analysed
-    // frame instead — or on the phase waiting to be verified, so the card and
-    // the image agree.
-    LaunchedEffect(analysis, verificationIndex) {
-        if (analysis == null) return@LaunchedEffect
-        val phaseFrame = sortedPhases.getOrNull(verificationIndex)?.value
-        seekToFrame(phaseFrame ?: 0)
+    // Land directly on the power pocket (or first analyzed frame) so the user
+    // immediately sees the throw with its skeleton overlay instead of walk-up footage.
+    LaunchedEffect(analysis) {
+        if (analysis == null || analysis.isFailed || analysis.frames.isEmpty()) return@LaunchedEffect
+        val initialFrame = workbench.phaseFrameIndices["power_pocket"]
+            ?: workbench.phaseFrameIndices["release"]
+            ?: 0
+        seekToFrame(initialFrame)
     }
 
     val windowHeightDp = LocalWindowInfo.current.containerDpSize.height
-    val maxVideoHeight = (windowHeightDp * 0.55f).coerceIn(220.dp, 460.dp)
+    val maxVideoHeight = (windowHeightDp * 0.50f).coerceIn(220.dp, 440.dp)
 
     val hasValidAnalysis = analysis != null && !analysis.isFailed && analysis.frames.isNotEmpty()
 
@@ -252,9 +292,9 @@ fun PostureAnalysisScreen(
                         Icon(
                             Icons.Default.Straighten,
                             contentDescription = if (showThresholds) {
-                                "Hide pro markers"
+                                "Hide target markers"
                             } else {
-                                "Show pro markers"
+                                "Show target markers"
                             },
                             tint = if (showThresholds) {
                                 MaterialTheme.colorScheme.primary
@@ -272,18 +312,24 @@ fun PostureAnalysisScreen(
             Column(
                 modifier = Modifier
                     .padding(padding)
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 CircularProgressIndicator(progress = { analysisProgress })
                 Spacer(Modifier.height(16.dp))
-                Text("Analyzing your form...")
+                Text(
+                    "Analyzing your throw...",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Detecting pose and calculating joint angles",
+                    "Finding the throw window, detecting phases, and measuring 3-D joint angles",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                 )
             }
             return@Scaffold
@@ -329,6 +375,11 @@ fun PostureAnalysisScreen(
         val angleKeys = remember(analysis) {
             PostureAnalysisController.unionAngleKeys(analysis.frames)
         }
+        val markerPhases = if (workbench.proPlayer == null) {
+            ProBaselineDatabase.markedPhaseNames(workbench.throwType)
+        } else {
+            ProBaselineDatabase.phaseNames(workbench.throwType)
+        }
 
         Column(
             modifier = Modifier
@@ -337,7 +388,6 @@ fun PostureAnalysisScreen(
                 .verticalScroll(rememberScrollState())
                 .readableWidth(),
         ) {
-            // Cap video height so landscape phones and tablets keep controls visible.
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val stageHeight = min(maxWidth * (16f / 9f), maxVideoHeight)
                 VideoStage(
@@ -362,23 +412,25 @@ fun PostureAnalysisScreen(
                 }
             }
 
-            if (verificationIndex in sortedPhases.indices) {
-                PhaseVerificationCard(
-                    phaseName = sortedPhases[verificationIndex].key,
-                    index = verificationIndex,
-                    total = sortedPhases.size,
-                    onFix = { onOpenPoseCorrection(sortedPhases[verificationIndex].value) },
-                    onApprove = {
-                        val allVerified = controller.approveCurrentPhase(sortedPhases.size)
-                        if (allVerified) {
-                            scope.launch { snackbarHostState.showSnackbar("All phases verified") }
-                        } else {
-                            sortedPhases.getOrNull(workbench.verificationIndex)?.let { next ->
-                                seekToFrame(next.value)
-                            }
-                        }
-                    },
-                )
+            if (orderedPhases.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.85f)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(orderedPhases, key = { it.first }) { (phaseName, frameIdx) ->
+                        FilterChip(
+                            selected = currentFrame == frameIdx,
+                            onClick = {
+                                player.pause()
+                                seekToFrame(frameIdx)
+                            },
+                            label = { Text(Formatting.phaseLabel(phaseName)) },
+                        )
+                    }
+                }
             }
 
             PlaybackControls(
@@ -398,9 +450,37 @@ fun PostureAnalysisScreen(
                 throwType = workbench.throwType,
             )
 
+            val kbContent by container.knowledgeBaseRepository.content.collectAsStateWithLifecycle()
+            val knownArticleIds = remember(kbContent) {
+                kbContent.articles.map { it.id }.toSet()
+            }
+            Suggestions(
+                suggestions = uiState.suggestions,
+                ready = uiState.suggestionsReady,
+                onOpenArticle = onOpenArticle,
+                knownArticleIds = knownArticleIds,
+            )
+
+            Button(
+                onClick = onOpenPhaseComparison,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (workbench.proPlayer != null) {
+                        "Compare phases vs ${workbench.proPlayer}"
+                    } else {
+                        "View phase-by-phase breakdown"
+                    },
+                )
+            }
+
             SectionCard(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                title = "Compare with a pro",
+                title = "Throw setup & reference",
                 accent = AppColors.FormCoach,
             ) {
                 Column {
@@ -409,10 +489,11 @@ fun PostureAnalysisScreen(
                         onExpandedChange = { proMenuExpanded = it },
                     ) {
                         OutlinedTextField(
-                            value = workbench.proPlayer ?: "None",
+                            value = workbench.proPlayer?.let { "Compare vs $it" }
+                                ?: "Target form range (recommended)",
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("Pro player") },
+                            label = { Text("Reference target") },
                             trailingIcon = {
                                 ExposedDropdownMenuDefaults.TrailingIcon(proMenuExpanded)
                             },
@@ -425,7 +506,7 @@ fun PostureAnalysisScreen(
                             onDismissRequest = { proMenuExpanded = false },
                         ) {
                             DropdownMenuItem(
-                                text = { Text("None") },
+                                text = { Text("Target form range (recommended)") },
                                 onClick = {
                                     proMenuExpanded = false
                                     scope.launch { controller.selectPro(null) }
@@ -433,7 +514,7 @@ fun PostureAnalysisScreen(
                             )
                             uiState.players.forEach { pro ->
                                 DropdownMenuItem(
-                                    text = { Text(pro) },
+                                    text = { Text("Compare vs $pro") },
                                     onClick = {
                                         proMenuExpanded = false
                                         scope.launch { controller.selectPro(pro) }
@@ -531,50 +612,6 @@ fun PostureAnalysisScreen(
                 QualityWarnings(workbench.proDataWarnings)
             }
 
-            val phases = ProBaselineDatabase.phaseNames(workbench.throwType)
-            val hasAllPhases = phases.all { it in workbench.phaseFrameIndices }
-            if (workbench.proPlayer != null && hasAllPhases) {
-                Button(
-                    onClick = onOpenPhaseComparison,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Compare phases vs pro")
-                }
-            }
-
-            OutlinedButton(
-                onClick = { onOpenPoseCorrection(currentFrame) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                Icon(Icons.Default.Edit, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Correct the pose by hand")
-            }
-
-            AngleCharts(
-                analysis = analysis,
-                angleKeys = angleKeys,
-                currentFrame = currentFrame,
-                phaseMarkers = if (showThresholds) {
-                    PostureAnalysisController.phaseMarkersFor(
-                        angleKeys = angleKeys.toSet(),
-                        proPhaseAngles = workbench.proPhaseAngles,
-                        phaseFrameIndices = workbench.phaseFrameIndices,
-                        phases = phases,
-                        frameCount = analysis.frames.size,
-                    )
-                } else {
-                    emptyMap()
-                },
-                onSeekToFrame = { seekToFrame(it) },
-            )
-
             val savedSessions by container.formHistoryRepository.sessions.collectAsStateWithLifecycle()
             val unifiedDistance = unifiedSessions
                 .firstOrNull { it.id == analysis.id }?.distanceFeet
@@ -585,18 +622,134 @@ fun PostureAnalysisScreen(
                 onSave = { feet -> controller.saveDistance(analysis.id, feet) },
             )
 
-            val kbContent by container.knowledgeBaseRepository.content.collectAsStateWithLifecycle()
-            val knownArticleIds = remember(kbContent) {
-                kbContent.articles.map { it.id }.toSet()
+            // Expandable raw waveforms — tucked away so beginners aren't hit
+            // with 7 charts immediately, one tap away for deeper inspection.
+            ExpandableSectionCard(
+                title = "Detailed joint angles (${angleKeys.size})",
+                subtitle = "Tap any waveform to jump to that moment",
+                expanded = showDetailedAngles,
+                onToggle = { showDetailedAngles = !showDetailedAngles },
+            ) {
+                AngleCharts(
+                    analysis = analysis,
+                    angleKeys = angleKeys,
+                    isLeftHanded = workbench.isLeftHanded,
+                    currentFrame = currentFrame,
+                    phaseMarkers = if (showThresholds) {
+                        PostureAnalysisController.phaseMarkersFor(
+                            angleKeys = angleKeys.toSet(),
+                            proPhaseAngles = workbench.proPhaseAngles,
+                            phaseFrameIndices = workbench.phaseFrameIndices,
+                            phases = markerPhases,
+                            frameCount = analysis.frames.size,
+                        )
+                    } else {
+                        emptyMap()
+                    },
+                    onSeekToFrame = { seekToFrame(it) },
+                )
             }
-            Suggestions(
-                suggestions = uiState.suggestions,
-                ready = uiState.suggestionsReady,
-                onOpenArticle = onOpenArticle,
-                knownArticleIds = knownArticleIds,
-            )
+
+            // Optional power-user overrides — never forced on every throw.
+            ExpandableSectionCard(
+                title = "Fine-tune trim, phases, or pose",
+                subtitle = "Optional adjustments if the auto-detected window or landmarks look off",
+                expanded = showFineTune,
+                onToggle = { showFineTune = !showFineTune },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenTrim,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.ContentCut, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Adjust throw window (trim)")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenPhaseSelector,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Flag, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Adjust phase frames")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                controller.autoDetectPhases()
+                                snackbarHostState.showSnackbar("Phases re-detected automatically")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.AutoFixHigh, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Re-run auto phase detection")
+                    }
+                    OutlinedButton(
+                        onClick = { onOpenPoseCorrection(currentFrame) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Correct pose landmarks by hand")
+                    }
+                }
+            }
 
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun ExpandableSectionCard(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    SectionCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .semantics {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    }
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (expanded) "Collapse" else "Expand",
+                        onClick = onToggle,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            AnimatedVisibility(expanded) {
+                Column(Modifier.padding(top = 12.dp)) {
+                    content()
+                }
+            }
         }
     }
 }
@@ -741,8 +894,7 @@ private fun AnalysisFailedState(
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "• Trim the clip so it starts just before your throw rather than during " +
-                        "a long walk-up.",
+                    "• Stand still for a moment before throwing if filming a longer solo walk-up.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -807,79 +959,6 @@ private fun QualityWarnings(warnings: List<String>) {
 }
 
 @Composable
-private fun PhaseVerificationCard(
-    phaseName: String,
-    index: Int,
-    total: Int,
-    onFix: () -> Unit,
-    onApprove: () -> Unit,
-) {
-    SectionCard(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        accent = AppColors.Info,
-    ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = null,
-                    tint = AppColors.Info,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Verify phase: ${Formatting.phaseLabel(phaseName)}",
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                Row {
-                    repeat(total) { i ->
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 4.dp)
-                                .size(8.dp)
-                                .background(
-                                    when {
-                                        i < index -> AppColors.Good
-                                        i == index -> Color.White
-                                        else -> AppColors.Muted
-                                    },
-                                    CircleShape,
-                                ),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Is the pose overlay correct for this frame?",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row {
-                OutlinedButton(onClick = onFix, modifier = Modifier.weight(1f)) {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = null,
-                        tint = AppColors.Warning,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Fix it", color = AppColors.Warning)
-                }
-                Spacer(Modifier.width(12.dp))
-                Button(onClick = onApprove, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Looks good")
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PlaybackControls(
     positionMs: Long,
     durationMs: Long,
@@ -933,7 +1012,11 @@ private fun PlaybackControls(
                     sliderState.value = value
                     onSeek(value.toLong())
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = "Video playback position ${Formatting.clock(positionMs)} of ${Formatting.clock(durationMs)}"
+                    },
             )
             Text(
                 "${Formatting.clock(positionMs)} / ${Formatting.clock(durationMs)}",
@@ -957,7 +1040,7 @@ private fun ScoreCard(score: Double?, proName: String?, throwType: String) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Pro deviation score",
+                if (proName != null) "Pro match score" else "Form score",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
@@ -988,7 +1071,11 @@ private fun ScoreCard(score: Double?, proName: String?, throwType: String) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "vs ${proName ?: "pro"} · ${PostureAnalysisController.throwTypeLabel(throwType)}",
+                    if (proName != null) {
+                        "vs $proName · ${PostureAnalysisController.throwTypeLabel(throwType)}"
+                    } else {
+                        "vs target form range · ${PostureAnalysisController.throwTypeLabel(throwType)}"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1001,7 +1088,7 @@ private fun ScoreCard(score: Double?, proName: String?, throwType: String) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Select a pro to score your form",
+                    "Not enough visible joints to score this clip yet.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -1015,6 +1102,7 @@ private fun ScoreCard(score: Double?, proName: String?, throwType: String) {
 private fun AngleCharts(
     analysis: FormAnalysis,
     angleKeys: List<String>,
+    isLeftHanded: Boolean,
     currentFrame: Int,
     phaseMarkers: Map<String, List<PhaseMarker>>,
     onSeekToFrame: (Int) -> Unit,
@@ -1024,30 +1112,31 @@ private fun AngleCharts(
             "No frame data available",
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(8.dp),
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         return
     }
 
-    angleKeys.forEach { angleKey ->
-        val data = remember(analysis, angleKey) {
-            PostureAnalysisController.angleSeries(analysis.frames, angleKey)
-        }
-        val currentVal = data[currentFrame.coerceIn(0, data.lastIndex)]
-        SectionCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Column {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        angleKeys.forEach { angleKey ->
+            val data = remember(analysis, angleKey) {
+                PostureAnalysisController.angleSeries(analysis.frames, angleKey)
+            }
+            val currentVal = data[currentFrame.coerceIn(0, data.lastIndex)]
+            val label = Formatting.angleLabel(angleKey, isLeftHanded)
+            Column(Modifier.fillMaxWidth()) {
                 Text(
-                    Formatting.angleLabel(angleKey),
+                    label,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 AngleWaveform(
                     angleData = data,
                     currentFrame = currentFrame,
-                    label = Formatting.angleLabel(angleKey),
+                    label = label,
                     phaseMarkers = phaseMarkers[angleKey].orEmpty(),
                     onSeekToFraction = { fraction ->
                         onSeekToFrame(frameForFraction(fraction, data.size))
@@ -1079,17 +1168,15 @@ private fun Suggestions(
     onOpenArticle: (String) -> Unit,
 ) {
     SectionCard(
-        modifier = Modifier.padding(16.dp),
-        title = "Suggestions",
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        title = "Top fixes for this throw",
         accent = AppColors.Info,
     ) {
         Column {
             if (suggestions.isEmpty()) {
-                // "Analyzing" only while the cues are being worked out; an
-                // empty list afterwards is an answer, not a pending state.
                 Text(
                     if (ready) {
-                        "No specific cues for this throw. Pick a pro above for a phase-by-phase comparison."
+                        "No specific cues for this throw."
                     } else {
                         "Working out your cues..."
                     },
@@ -1118,7 +1205,10 @@ private fun Suggestions(
                         onClick = { onOpenArticle(articleId) },
                         modifier = Modifier.padding(start = 12.dp),
                     ) {
-                        Text("Learn more", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            if (articleId.startsWith("drill_")) "Practice drill" else "Learn more",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
                         Spacer(Modifier.width(4.dp))
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowForward,

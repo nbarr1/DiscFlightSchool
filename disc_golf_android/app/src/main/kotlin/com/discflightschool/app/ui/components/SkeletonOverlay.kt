@@ -165,7 +165,11 @@ object SkeletonOverlay {
     ): Map<String, Double> {
         if (proPhaseAngles.isEmpty() || frameCount <= 0) return IDEAL_ANGLES
 
-        val phaseOrder = ProBaselineDatabase.phaseNames(throwType)
+        val phaseOrder = if (ProBaselineDatabase.PLANT in proPhaseAngles) {
+            ProBaselineDatabase.markedPhaseNames(throwType)
+        } else {
+            ProBaselineDatabase.phaseNames(throwType)
+        }
         val markedAnchors = phaseOrder
             .filter { it in phaseFrameIndices && !proPhaseAngles[it].isNullOrEmpty() }
             .map { phaseFrameIndices.getValue(it) to it }
@@ -174,11 +178,11 @@ object SkeletonOverlay {
         val anchors: List<Pair<Int, String>> = if (markedAnchors.isNotEmpty()) {
             markedAnchors
         } else {
-            val phaseT = listOf(0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0)
+            val denom = (phaseOrder.size - 1).coerceAtLeast(1)
             val lastIndex = (frameCount - 1).coerceAtLeast(0)
             phaseOrder.mapIndexedNotNull { i, phase ->
-                val t = phaseT.getOrNull(i) ?: return@mapIndexedNotNull null
                 if (proPhaseAngles[phase].isNullOrEmpty()) return@mapIndexedNotNull null
+                val t = i.toDouble() / denom
                 (t * lastIndex).roundToInt().coerceIn(0, lastIndex) to phase
             }
         }

@@ -189,7 +189,7 @@ fun FormCoachScreen(
                 .readableWidth()
                 .padding(16.dp),
         ) {
-            SectionCard(title = "Compare with a pro", accent = AppColors.FormCoach) {
+            SectionCard(title = "Throw setup", accent = AppColors.FormCoach) {
                 Column {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         SegmentedButton(
@@ -238,10 +238,10 @@ fun FormCoachScreen(
                             onExpandedChange = { proMenuExpanded = it },
                         ) {
                             OutlinedTextField(
-                                value = selectedPro ?: "No comparison",
+                                value = selectedPro ?: "Target form range (recommended)",
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Pro player (optional)") },
+                                label = { Text("Reference target") },
                                 trailingIcon = {
                                     ExposedDropdownMenuDefaults.TrailingIcon(proMenuExpanded)
                                 },
@@ -254,7 +254,7 @@ fun FormCoachScreen(
                                 onDismissRequest = { proMenuExpanded = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("No comparison") },
+                                    text = { Text("Target form range (recommended)") },
                                     onClick = {
                                         selectedPro = null
                                         proMenuExpanded = false
@@ -262,7 +262,7 @@ fun FormCoachScreen(
                                 )
                                 filteredPlayers.forEach { player ->
                                     DropdownMenuItem(
-                                        text = { Text(player) },
+                                        text = { Text("Compare vs $player") },
                                         onClick = {
                                             selectedPro = player
                                             proMenuExpanded = false

@@ -78,7 +78,7 @@ fun AppNavHost(startOnHome: Boolean) {
                 onBack = { navController.popBackStack() },
                 onOpenHistory = { navController.navigate(Destinations.FORM_HISTORY) },
                 onOpenBag = { navController.navigate(Destinations.MY_BAG) },
-                onVideoSelected = { navController.navigate(Destinations.FORM_TRIM) },
+                onVideoSelected = { navController.navigate(Destinations.POSTURE_ANALYSIS) },
                 onOpenAnalysis = { navController.navigate(Destinations.POSTURE_ANALYSIS) },
             )
         }
@@ -87,14 +87,20 @@ fun AppNavHost(startOnHome: Boolean) {
             WithVideo(workbench.formVideoPath, onMissing = { navController.popBackStack() }) { path ->
                 VideoTrimScreen(
                     videoPath = path,
+                    initialStartMs = workbench.analysisStartMs.takeIf { workbench.analysisEndMs > it },
+                    initialEndMs = workbench.analysisEndMs.takeIf { it > workbench.analysisStartMs },
+                    confirmLabel = "Analyze selected range",
+                    nextStepHint = { count ->
+                        "$count frames · phases will auto-detect after analysis"
+                    },
                     onBack = { navController.popBackStack() },
                     onConfirm = { startMs, endMs, frameCount ->
                         workbench.analysisStartMs = startMs
                         workbench.analysisEndMs = endMs
                         workbench.analysisFrameCount = frameCount
-                        navController.navigate(Destinations.PHASE_FRAME_SELECTOR) {
-                            popUpTo(Destinations.FORM_TRIM) { inclusive = true }
-                        }
+                        workbench.phaseFrameIndices = emptyMap()
+                        workbench.analysis = null
+                        navController.popBackStack()
                     },
                 )
             }
@@ -103,7 +109,7 @@ fun AppNavHost(startOnHome: Boolean) {
         composable(Destinations.PHASE_FRAME_SELECTOR) {
             PhaseFrameSelectorScreen(
                 onBack = { navController.popBackStack() },
-                onAnalyze = { navController.navigate(Destinations.POSTURE_ANALYSIS) },
+                onAnalyze = { navController.popBackStack() },
             )
         }
 
@@ -114,6 +120,8 @@ fun AppNavHost(startOnHome: Boolean) {
                 onOpenPoseCorrection = { frame ->
                     navController.navigate(Destinations.poseCorrection(frame))
                 },
+                onOpenTrim = { navController.navigate(Destinations.FORM_TRIM) },
+                onOpenPhaseSelector = { navController.navigate(Destinations.PHASE_FRAME_SELECTOR) },
                 onOpenArticle = { id -> navController.navigate(Destinations.article(id)) },
             )
         }

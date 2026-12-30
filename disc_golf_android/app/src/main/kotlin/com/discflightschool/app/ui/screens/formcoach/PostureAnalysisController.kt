@@ -12,6 +12,8 @@ import com.discflightschool.core.model.FormSessionRecord
 import com.discflightschool.core.model.ThrowSessionDetail
 import com.discflightschool.core.model.ThrowSessionSummary
 import com.discflightschool.core.model.ThrowTypes
+import com.discflightschool.core.posture.AutoPhaseDetector
+import com.discflightschool.core.posture.CompositeFormTargets
 import com.discflightschool.core.posture.FormSuggestion
 import com.discflightschool.core.posture.FormSuggestions
 import com.discflightschool.core.posture.PostureMath
@@ -34,10 +36,10 @@ data class PostureAnalysisUiState(
 /**
  * Pure-Kotlin state controller for the posture analysis screen.
  *
- * Owns pro filtering, throw-type phase remapping, deviation score & coaching
- * cue derivation, and idempotent session persistence across both
- * [FormHistoryRepository] and the unified [ThrowSessionRepository] (including
- * lazy per-throw detail blobs and disc snapshots).
+ * Defaults to [CompositeFormTargets] (3-D anatomical target bands across all
+ * five phases, including `plant` bracing) so every throw gets an immediate,
+ * scientifically honest score and top-3 coaching cues without forcing pro
+ * selection. Individual pro comparisons remain optional overrides.
  */
 class PostureAnalysisController(
     private val workbench: WorkbenchState,
@@ -78,30 +80,48 @@ class PostureAnalysisController(
         }
 
         val pro = workbench.proPlayer
-        val score = if (database != null && pro != null) {
+        val phaseIndices = workbench.phaseFrameIndices.ifEmpty { null }
+        val score: Double?
+        val suggestions: List<FormSuggestion>
+
+        if (database != null && pro != null) {
             val resolved = database.phaseAnglesWithFallback(pro, workbench.throwType)
             workbench.proPhaseAngles = resolved.angles
-            workbench.proDataWarnings = resolved.qualityWarnings
-            PostureMath.computeProDeviationScore(
+            workbench.proDataWarnings = buildList {
+                add(PRO_2D_CAVEAT)
+                addAll(resolved.qualityWarnings)
+            }
+            score = PostureMath.computePhaseMatchScore(
                 frames = current.frames,
                 phaseAngles = resolved.angles,
                 throwType = workbench.throwType,
-                phaseFrameIndices = workbench.phaseFrameIndices.ifEmpty { null },
+                phaseFrameIndices = phaseIndices,
+            )
+            suggestions = FormSuggestions.generate(
+                frames = current.frames,
+                baseline = database,
+                throwType = workbench.throwType,
+                proPhaseAngles = resolved.angles.ifEmpty { null },
+                phaseFrameIndices = phaseIndices,
+                proName = pro,
             )
         } else {
-            workbench.proPhaseAngles = emptyMap()
+            workbench.proPhaseAngles = CompositeFormTargets.phaseIdeals(workbench.throwType)
             workbench.proDataWarnings = emptyList()
-            null
+            score = CompositeFormTargets.computeCompositeScore(
+                frames = current.frames,
+                throwType = workbench.throwType,
+                phaseFrameIndices = phaseIndices,
+            )
+            suggestions = FormSuggestions.generate(
+                frames = current.frames,
+                baseline = database,
+                throwType = workbench.throwType,
+                proPhaseAngles = null,
+                phaseFrameIndices = phaseIndices,
+                proName = null,
+            )
         }
-
-        val suggestions = FormSuggestions.generate(
-            frames = current.frames,
-            baseline = database,
-            throwType = workbench.throwType,
-            proPhaseAngles = workbench.proPhaseAngles.ifEmpty { null },
-            phaseFrameIndices = workbench.phaseFrameIndices.ifEmpty { null },
-            proName = workbench.proPlayer,
-        )
 
         _state.value = PostureAnalysisUiState(
             players = filtered,
@@ -161,6 +181,19 @@ class PostureAnalysisController(
         }
     }
 
+    /** Re-run kinematic 5-phase detection on the currently loaded frames. */
+    suspend fun autoDetectPhases() {
+        val current = workbench.analysis ?: return
+        if (current.isFailed || current.frames.isEmpty()) return
+        val detected = AutoPhaseDetector.detectPhases(
+            frames = current.frames,
+            throwType = workbench.throwType,
+            isLeftHanded = workbench.isLeftHanded,
+        )
+        workbench.phaseFrameIndices = detected.phaseFrameIndices
+        refreshDerived(persistHistory = true)
+    }
+
     suspend fun selectPro(proPlayer: String?) {
         workbench.proPlayer = proPlayer
         refreshDerived(persistHistory = true)
@@ -216,6 +249,10 @@ class PostureAnalysisController(
         const val MIN_DISTANCE_FEET = 1.0
         const val MAX_DISTANCE_FEET = 1500.0
 
+        internal const val PRO_2D_CAVEAT =
+            "Individual pro references were measured from 2D side-view clips; " +
+                "compare shoulder and trunk angles qualitatively on 3/4 rear video."
+
         fun filteredPlayers(database: ProBaselineDatabase?, throwType: String): List<String> =
             database?.playerNames?.filter { database.hasThrowType(it, throwType) }.orEmpty()
 
@@ -255,7 +292,7 @@ class PostureAnalysisController(
             return entered.isFinite() && entered >= MIN_DISTANCE_FEET && entered <= MAX_DISTANCE_FEET
         }
 
-        /** Where each pro phase angle sits on a given angle's waveform. */
+        /** Where each target/pro phase angle sits on a given angle's waveform. */
         fun phaseMarkersFor(
             angleKeys: Set<String>,
             proPhaseAngles: Map<String, Map<String, Double>>,
@@ -291,9 +328,9 @@ class PostureAnalysisController(
         }
 
         private fun evenlySpacedPhaseIndices(frameCount: Int, phases: List<String>): Map<String, Int> {
-            val fractions = listOf(0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0)
-            return phases.mapIndexedNotNull { index, phase ->
-                val fraction = fractions.getOrNull(index) ?: return@mapIndexedNotNull null
+            val denom = (phases.size - 1).coerceAtLeast(1)
+            return phases.mapIndexed { index, phase ->
+                val fraction = index.toDouble() / denom
                 phase to (fraction * (frameCount - 1)).roundToInt().coerceIn(0, frameCount - 1)
             }.toMap()
         }
@@ -301,6 +338,7 @@ class PostureAnalysisController(
         private fun phaseShortLabel(phase: String): String = when (phase) {
             "reach_back" -> "RB"
             "wind_up" -> "WU"
+            ProBaselineDatabase.PLANT -> "PL"
             "power_pocket" -> "PP"
             "release" -> "Rel"
             "follow_through" -> "FT"

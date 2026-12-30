@@ -89,14 +89,20 @@ object Formatting {
         .replace('_', ' ')
         .replaceFirstChar { it.uppercase() }
 
-    /** An angle key from the analysis, as a human-readable label. */
-    fun angleLabel(key: String): String = when (key) {
-        "rightElbowAngle" -> "Right elbow"
-        "leftElbowAngle" -> "Left elbow"
-        "rightShoulderAngle" -> "Right shoulder"
-        "leftShoulderAngle" -> "Left shoulder"
-        "rightKneeAngle" -> "Right knee"
-        "leftKneeAngle" -> "Left knee"
+    /**
+     * An angle key from the analysis, as a human-readable label.
+     *
+     * Because [com.discflightschool.core.posture.PostureMath.mirrorAngles] stores
+     * left-handed throws in mirrored right-handed key names, pass
+     * [isLeftHanded] = `true` to swap Left/Right back to the thrower's real body.
+     */
+    fun angleLabel(key: String, isLeftHanded: Boolean = false): String = when (key) {
+        "rightElbowAngle" -> if (isLeftHanded) "Left elbow" else "Right elbow"
+        "leftElbowAngle" -> if (isLeftHanded) "Right elbow" else "Left elbow"
+        "rightShoulderAngle" -> if (isLeftHanded) "Left shoulder" else "Right shoulder"
+        "leftShoulderAngle" -> if (isLeftHanded) "Right shoulder" else "Left shoulder"
+        "rightKneeAngle" -> if (isLeftHanded) "Left knee" else "Right knee"
+        "leftKneeAngle" -> if (isLeftHanded) "Right knee" else "Left knee"
         "spineAngle" -> "Trunk lean"
         "xFactor" -> "Hip-shoulder separation"
         else -> key
