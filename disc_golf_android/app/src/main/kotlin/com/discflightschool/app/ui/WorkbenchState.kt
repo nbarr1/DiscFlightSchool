@@ -5,8 +5,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.discflightschool.app.pose.TimestampedPersonMask
 import com.discflightschool.core.baseline.ProBaselineDatabase
 import com.discflightschool.core.data.KeyValueStore
+import com.discflightschool.core.detection.CameraMotionFrame
+import com.discflightschool.core.detection.CurveControlHandle
 import com.discflightschool.core.detection.DetectionQualityReport
 import com.discflightschool.core.detection.FlightMetricsAnalyzer
 import com.discflightschool.core.model.FlightSummary
@@ -155,8 +158,20 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
     /** User-tapped keyframe seeds for 1-tap spline touch-up. */
     var flightTouchUpSeeds by mutableStateOf<List<TrackerSeedPoint>>(emptyList())
 
-    /** True when the active flight path was built from manual keyframe touch-up. */
+    /** True when the active flight path was built from manual keyframe touch-up or curve nudge. */
     var flightIsManualTouchUp by mutableStateOf(false)
+
+    /** Name of the active tracker backend (`WASB-Lite (LiteRT)`, `TemporalMotionV2`, etc.). */
+    var flightBackendName by mutableStateOf<String?>(null)
+
+    /** Automatic per-frame camera motion estimates for background world-locking. */
+    var flightCameraMotions by mutableStateOf<List<CameraMotionFrame>>(emptyList())
+
+    /** Cached foreground thrower masks for broadcast "behind the thrower" compositing. */
+    var flightThrowerMasks by mutableStateOf<List<TimestampedPersonMask>>(emptyList())
+
+    /** Active draggable 5-handle curve control points during "Nudge curve" editing. */
+    var flightCurveHandles by mutableStateOf<List<CurveControlHandle>>(emptyList())
 
     private var suppressPersist = false
 
@@ -176,6 +191,10 @@ class WorkbenchState(private val store: KeyValueStore? = null) {
         flightQuality = null
         flightTouchUpSeeds = emptyList()
         flightIsManualTouchUp = false
+        flightBackendName = null
+        flightCameraMotions = emptyList()
+        flightThrowerMasks = emptyList()
+        flightCurveHandles = emptyList()
     }
 
     fun startFormSession(

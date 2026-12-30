@@ -47,6 +47,8 @@ data class FlightTrackingResult(
     val videoHeight: Double,
     val fps: Double,
     val totalFrames: Int,
+    /** Optional per-frame automatic camera motion estimates for background world-locking. */
+    val cameraMotions: List<CameraMotionFrame> = emptyList(),
 ) {
     /** The disc position at a given frame, or null if it was never detected there. */
     fun detectionAtFrame(frame: Int): DiscDetection? =

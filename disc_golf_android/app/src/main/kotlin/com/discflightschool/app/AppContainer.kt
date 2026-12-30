@@ -9,7 +9,9 @@ import com.discflightschool.app.data.ProBaselineRepository
 import com.discflightschool.app.data.SharedPreferencesStore
 import com.discflightschool.app.data.VideoLibrary
 import com.discflightschool.app.detection.FlightTrackerEngine
+import com.discflightschool.app.detection.HybridDiscDetectorBackend
 import com.discflightschool.app.pose.PostureAnalyzer
+import com.discflightschool.app.pose.ThrowerMaskExtractor
 import com.discflightschool.app.ui.WorkbenchState
 import com.discflightschool.app.ui.screens.roulette.RoundPlayState
 import com.discflightschool.app.video.FrameExtractor
@@ -29,9 +31,9 @@ import java.io.File
  * there are a dozen singletons and one lifetime, and a graph that can be read
  * top to bottom is worth more here than the wiring a framework would save.
  *
- * The pose analyzer holds native resources, so it lives here rather than in a
- * screen's ViewModel — a screen that disposed the shared detector would break
- * pose detection for the rest of the session.
+ * The pose analyzer and thrower mask segmenter hold native ML Kit resources,
+ * so they live here rather than in a screen's ViewModel — a screen that
+ * disposed the shared detector would break analysis for the rest of the session.
  */
 class AppContainer(context: Context) {
 
@@ -67,7 +69,12 @@ class AppContainer(context: Context) {
     val videoLibrary = VideoLibrary(appContext)
 
     val postureAnalyzer = PostureAnalyzer(frameExtractor)
-    val flightTrackerEngine = FlightTrackerEngine(sequentialFrameDecoder)
+    val throwerMaskExtractor = ThrowerMaskExtractor()
+    val flightTrackerEngine = FlightTrackerEngine(
+        frameSource = sequentialFrameDecoder,
+        backendFactory = { HybridDiscDetectorBackend.forContext(appContext) },
+        maskExtractor = throwerMaskExtractor,
+    )
 
     /** The clip being worked on, shared across the screens of one flow. */
     val workbench = WorkbenchState(preferencesStore)
@@ -76,5 +83,6 @@ class AppContainer(context: Context) {
     /** Releases the native resources held for the life of the process. */
     fun shutdown() {
         postureAnalyzer.close()
+        throwerMaskExtractor.close()
     }
 }

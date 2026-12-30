@@ -1,9 +1,14 @@
 package com.discflightschool.app.detection
 
+import com.discflightschool.app.pose.ThrowerMaskExtractor
+import com.discflightschool.app.pose.TimestampedPersonMask
 import com.discflightschool.app.video.SequentialFrameSource
+import com.discflightschool.core.detection.CameraMotionFrame
+import com.discflightschool.core.detection.CurveControlHandle
 import com.discflightschool.core.detection.DetectionCancelledException
 import com.discflightschool.core.detection.DetectionQualityReport
 import com.discflightschool.core.detection.DiscDetectorBackend
+import com.discflightschool.core.detection.FlightCurveEditor
 import com.discflightschool.core.detection.FlightMetricsAnalyzer
 import com.discflightschool.core.detection.FlightTrackingPipeline
 import com.discflightschool.core.detection.FlightTrackingResult
@@ -28,7 +33,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-/** Complete result of an automatic or keyframe-assisted disc flight tracking pass. */
+/** Complete result of an automatic, curve-nudged, or keyframe-assisted disc flight tracking pass. */
 data class FlightTrackingOutput(
     val points: List<FlightTrackPoint>,
     val summary: FlightSummary,
@@ -36,16 +41,22 @@ data class FlightTrackingOutput(
     val quality: DetectionQualityReport,
     val trackingResult: FlightTrackingResult,
     val isManualTouchUp: Boolean = false,
+    val backendName: String = "TemporalMotionV2",
+    val cameraMotions: List<CameraMotionFrame> = emptyList(),
+    val throwerMasks: List<TimestampedPersonMask> = emptyList(),
 )
 
 /**
  * Orchestrates single-pass sequential video decoding, pluggable on-device disc
- * detection, OC-SORT + trajectory post-processing, honest monocular flight
- * metrics, and 1-tap spline touch-up.
+ * detection (WASB-Lite LiteRT when weights are bundled, otherwise upgraded
+ * camera-stabilized 3-frame TemporalMotionV2), multi-hypothesis RTS spline
+ * tracking, optional ML Kit Selfie Segmentation thrower cut-out masks, honest
+ * monocular flight metrics, 5-handle curve nudging, and 1-tap keyframe touch-up.
  */
 class FlightTrackerEngine(
     private val frameSource: SequentialFrameSource,
     private val backendFactory: () -> DiscDetectorBackend = { TripodMotionDiscDetector() },
+    private val maskExtractor: ThrowerMaskExtractor? = null,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
 ) {
 
@@ -62,17 +73,25 @@ class FlightTrackerEngine(
         endMs: Long? = null,
         targetFps: Double = DEFAULT_TRACK_FPS,
         disc: DiscSnapshot? = null,
+        extractThrowerMasks: Boolean = true,
         onProgress: ((Float) -> Unit)? = null,
     ): FlightTrackingOutput = withContext(worker) {
+        var backend: DiscDetectorBackend? = null
         try {
             currentCoroutineContext().ensureActive()
-            val backend = backendFactory()
-            val pipeline = FlightTrackingPipeline(backend = backend, fps = targetFps)
+            val resolvedBackend = backendFactory()
+            backend = resolvedBackend
+            val pipeline = FlightTrackingPipeline(backend = resolvedBackend, fps = targetFps)
             pipeline.reset(releaseSeed)
 
             val decodeStart = releaseSeed?.let { (it.timestampMs - PRE_RELEASE_LEAD_MS).coerceAtLeast(0L) }
                 ?: startMs.coerceAtLeast(0L)
             val decodeEnd = endMs ?: releaseSeed?.let { it.timestampMs + MAX_FLIGHT_WINDOW_MS }
+
+            val collectedMasks = ArrayList<TimestampedPersonMask>()
+            val maskWindowStart = releaseSeed?.let { it.timestampMs - 150L } ?: decodeStart
+            val maskWindowEnd = maskWindowStart + MASK_CAPTURE_WINDOW_MS
+            var lastMaskTimestampMs = Long.MIN_VALUE
 
             val metadata = frameSource.decodeRange(
                 videoPath = videoPath,
@@ -84,15 +103,31 @@ class FlightTrackerEngine(
             ) { frame, frameIndex ->
                 currentCoroutineContext().ensureActive()
                 pipeline.processFrame(frame, frameIndex)
+
+                // Sample compact foreground person masks during release & follow-through
+                // so the flight ribbon emerges cleanly behind the thrower's body.
+                if (
+                    extractThrowerMasks &&
+                    maskExtractor != null &&
+                    collectedMasks.size < MAX_CACHED_MASKS &&
+                    frame.timestampMs in maskWindowStart..maskWindowEnd &&
+                    (lastMaskTimestampMs == Long.MIN_VALUE || frame.timestampMs - lastMaskTimestampMs >= MASK_SAMPLE_INTERVAL_MS)
+                ) {
+                    val mask = maskExtractor.extractMask(frame)
+                    if (mask != null) {
+                        collectedMasks += mask
+                        lastMaskTimestampMs = frame.timestampMs
+                    }
+                }
             }
 
             val videoW = metadata?.width?.toDouble() ?: SequentialFrameSource.DEFAULT_WORKING_WIDTH.toDouble()
-            val videoH = metadata?.height?.toDouble() ?: 180.0
+            val videoH = metadata?.height?.toDouble() ?: 360.0
             val trackingResult = pipeline.finish(videoWidth = videoW, videoHeight = videoH)
             val points = trackingResult.toFlightTrackPoints(baseTimestampMs = 0L)
             val quality = assessDetectionQuality(
                 result = trackingResult,
-                confidenceFloor = backend.confidenceFloor,
+                confidenceFloor = resolvedBackend.confidenceFloor,
             )
             val analysis = FlightMetricsAnalyzer.analyze(
                 points = points,
@@ -109,10 +144,72 @@ class FlightTrackerEngine(
                 quality = quality,
                 trackingResult = trackingResult,
                 isManualTouchUp = false,
+                backendName = resolvedBackend.name,
+                cameraMotions = trackingResult.cameraMotions,
+                throwerMasks = collectedMasks,
             )
         } catch (e: CancellationException) {
             throw DetectionCancelledException()
+        } finally {
+            if (backend is AutoCloseable) {
+                runCatching { backend.close() }
+            }
         }
+    }
+
+    /**
+     * Re-evaluate a flight path from draggable 5-handle "Nudge Curve" control
+     * points (Ace Trace Free Curve style), recomputing honest flight metrics
+     * and coaching cues immediately.
+     */
+    suspend fun buildFromCurveHandles(
+        handles: List<CurveControlHandle>,
+        fps: Double = DEFAULT_TRACK_FPS,
+        videoWidth: Double = 1280.0,
+        videoHeight: Double = 720.0,
+        throwType: String = ThrowTypes.BACKHAND,
+        isLeftHanded: Boolean = false,
+        releaseTimestampMs: Long? = null,
+        disc: DiscSnapshot? = null,
+        existingCameraMotions: List<CameraMotionFrame> = emptyList(),
+        existingThrowerMasks: List<TimestampedPersonMask> = emptyList(),
+    ): FlightTrackingOutput = withContext(worker) {
+        require(handles.size >= 2) {
+            "At least 2 curve handles are needed to evaluate a flight path."
+        }
+        val points = FlightCurveEditor.evaluateSpline(handles = handles, fps = fps)
+        val result = FlightTrackingResult.fromFlightTrackPoints(
+            points = points,
+            fps = fps,
+            baseTimestampMs = points.firstOrNull()?.timestampMs ?: 0L,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+        ).copy(cameraMotions = existingCameraMotions)
+        val analysis = FlightMetricsAnalyzer.analyze(
+            points = points,
+            throwType = throwType,
+            isLeftHanded = isLeftHanded,
+            releaseTimestampMs = releaseTimestampMs,
+            disc = disc,
+        )
+        val quality = DetectionQualityReport(
+            realDetections = handles.size,
+            coverage = 1.0,
+            interpolatedFraction = 0.0,
+            meanConfidence = 1.0,
+            flags = emptyList(),
+        )
+        FlightTrackingOutput(
+            points = points,
+            summary = analysis.summary,
+            cues = analysis.cues,
+            quality = quality,
+            trackingResult = result,
+            isManualTouchUp = true,
+            backendName = "CurveNudge",
+            cameraMotions = existingCameraMotions,
+            throwerMasks = existingThrowerMasks,
+        )
     }
 
     /**
@@ -171,6 +268,7 @@ class FlightTrackerEngine(
             quality = quality,
             trackingResult = result,
             isManualTouchUp = true,
+            backendName = "KeyframeTouchUp",
         )
     }
 
@@ -178,6 +276,9 @@ class FlightTrackerEngine(
         const val DEFAULT_TRACK_FPS = 30.0
         const val PRE_RELEASE_LEAD_MS = 120L
         const val MAX_FLIGHT_WINDOW_MS = 7_000L
+        private const val MASK_CAPTURE_WINDOW_MS = 1_300L
+        private const val MASK_SAMPLE_INTERVAL_MS = 100L
+        private const val MAX_CACHED_MASKS = 14
 
         private const val RIGHT_WRIST = "PoseLandmarkType.rightWrist"
         private const val LEFT_WRIST = "PoseLandmarkType.leftWrist"

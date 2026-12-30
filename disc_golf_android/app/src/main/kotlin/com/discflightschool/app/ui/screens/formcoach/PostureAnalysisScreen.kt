@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,10 +35,12 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PersonSearch
@@ -106,6 +109,7 @@ import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.discflightschool.app.LocalAppContainer
 import com.discflightschool.app.detection.FlightTrackerEngine
+import com.discflightschool.app.pose.PersonMaskLookup
 import com.discflightschool.app.ui.Formatting
 import com.discflightschool.app.ui.components.AngleWaveform
 import com.discflightschool.app.ui.components.AppTopBar
@@ -126,6 +130,8 @@ import com.discflightschool.core.baseline.ProBaselineDatabase
 import com.discflightschool.core.detection.DetectionCancelledException
 import com.discflightschool.core.detection.DetectionQualityFlag
 import com.discflightschool.core.detection.DetectionQualityReport
+import com.discflightschool.core.detection.FlightCurveEditor
+import com.discflightschool.core.detection.FlightDatasetExporter
 import com.discflightschool.core.geometry.Vec2
 import com.discflightschool.core.model.DiscSnapshot
 import com.discflightschool.core.model.FlightSummary
@@ -136,6 +142,7 @@ import com.discflightschool.core.posture.FormSuggestion
 import com.discflightschool.core.tracking.FrameIndexing
 import com.discflightschool.core.tracking.TrackerSeedPoint
 import java.io.File
+import kotlin.math.hypot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -216,10 +223,13 @@ fun PostureAnalysisScreen(
         )
     }
     var showFullFlightTrail by remember { mutableStateOf(false) }
+    var behindThrowerEnabled by remember { mutableStateOf(true) }
     var isTrackingFlight by remember { mutableStateOf(false) }
     var flightProgress by remember { mutableFloatStateOf(0f) }
     var flightTrackingJob by remember { mutableStateOf<Job?>(null) }
     var touchUpActive by remember { mutableStateOf(false) }
+    var curveNudgeActive by remember { mutableStateOf(false) }
+    var activeHandleId by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         onDispose { flightTrackingJob?.cancel() }
@@ -442,6 +452,7 @@ fun PostureAnalysisScreen(
             val activeVideo = playableVideoPath ?: return
             flightTrackingJob?.cancel()
             touchUpActive = false
+            curveNudgeActive = false
             isTrackingFlight = true
             flightProgress = 0f
             flightTrackingJob = scope.launch {
@@ -469,12 +480,17 @@ fun PostureAnalysisScreen(
                         cues = output.cues,
                         quality = output.quality,
                         isManualTouchUp = false,
+                        backendName = output.backendName,
+                        cameraMotions = output.cameraMotions,
+                        throwerMasks = output.throwerMasks,
                     )
                     if (output.points.size >= 2) {
                         overlayMode = OverlayMode.BOTH
                         val releaseIdx = workbench.phaseFrameIndices["release"]
                         if (releaseIdx != null) seekToFrame(releaseIdx)
-                        snackbarHostState.showSnackbar("Disc flight tracked (${output.points.size} points)")
+                        snackbarHostState.showSnackbar(
+                            "Disc flight tracked (${output.points.size} pts · ${output.backendName})",
+                        )
                     } else {
                         snackbarHostState.showSnackbar(
                             "Could not lock onto the disc automatically — use 1-tap keyframe touch-up.",
@@ -489,6 +505,55 @@ fun PostureAnalysisScreen(
                 } finally {
                     isTrackingFlight = false
                 }
+            }
+        }
+
+        fun exportTrainingLabel() {
+            val activeVideo = playableVideoPath ?: return
+            if (workbench.flightPoints.size < 2) return
+            scope.launch {
+                try {
+                    val releaseIdx = workbench.phaseFrameIndices["release"]
+                    val releaseMs = releaseIdx?.takeIf { it in analysis.frames.indices }
+                        ?.let { startMs + analysis.frames[it].timestampMs }
+                    val videoFile = File(activeVideo)
+                    val exportPayload = FlightDatasetExporter.buildExport(
+                        videoFileName = videoFile.name,
+                        throwType = workbench.throwType,
+                        isLeftHanded = workbench.isLeftHanded,
+                        fps = FlightTrackerEngine.DEFAULT_TRACK_FPS,
+                        videoWidth = analysis.frames.firstOrNull()?.imageWidth?.toInt() ?: 1280,
+                        videoHeight = analysis.frames.firstOrNull()?.imageHeight?.toInt() ?: 720,
+                        isManualOrNudged = workbench.flightIsManualTouchUp,
+                        releaseTimestampMs = releaseMs,
+                        points = workbench.flightPoints,
+                    )
+                    val exportDir = File(
+                        context.getExternalFilesDir("training_exports")
+                            ?: File(context.filesDir, "training_exports"),
+                        "",
+                    ).apply { mkdirs() }
+                    val outFile = File(exportDir, "${videoFile.nameWithoutExtension}.json")
+                    outFile.writeText(FlightDatasetExporter.toJson(exportPayload))
+                    snackbarHostState.showSnackbar("Saved training label: ${outFile.name}")
+                } catch (_: Exception) {
+                    snackbarHostState.showSnackbar("Could not save training label JSON.")
+                }
+            }
+        }
+
+        val liveDisplayFlightPoints = remember(
+            curveNudgeActive,
+            workbench.flightCurveHandles,
+            workbench.flightPoints,
+        ) {
+            if (curveNudgeActive && workbench.flightCurveHandles.size >= 2) {
+                FlightCurveEditor.evaluateSpline(
+                    handles = workbench.flightCurveHandles,
+                    fps = FlightTrackerEngine.DEFAULT_TRACK_FPS,
+                )
+            } else {
+                workbench.flightPoints
             }
         }
 
@@ -530,26 +595,84 @@ fun PostureAnalysisScreen(
                         }
 
                         if (
-                            (overlayMode != OverlayMode.FORM && workbench.flightPoints.isNotEmpty()) ||
-                            touchUpActive
+                            (overlayMode != OverlayMode.FORM && liveDisplayFlightPoints.isNotEmpty()) ||
+                            touchUpActive ||
+                            curveNudgeActive
                         ) {
                             val markers = if (touchUpActive) {
                                 workbench.flightTouchUpSeeds.map { Vec2(it.x, it.y) }
                             } else {
                                 emptyList()
                             }
+                            val activePersonMask = if (
+                                behindThrowerEnabled &&
+                                !touchUpActive &&
+                                !curveNudgeActive &&
+                                workbench.flightThrowerMasks.isNotEmpty()
+                            ) {
+                                PersonMaskLookup.nearestMask(
+                                    masks = workbench.flightThrowerMasks,
+                                    positionMs = playback.positionMs,
+                                )
+                            } else {
+                                null
+                            }
                             FlightTrackOverlay(
-                                points = workbench.flightPoints,
+                                points = liveDisplayFlightPoints,
                                 currentPositionMs = playback.positionMs,
-                                showTrail = workbench.flightPoints.size >= 2 && overlayMode != OverlayMode.FORM,
-                                showCurrentDisc = workbench.flightPoints.isNotEmpty() && overlayMode != OverlayMode.FORM,
-                                showFullTrail = showFullFlightTrail || touchUpActive,
+                                showTrail = liveDisplayFlightPoints.size >= 2 && overlayMode != OverlayMode.FORM,
+                                showCurrentDisc = liveDisplayFlightPoints.isNotEmpty() &&
+                                    overlayMode != OverlayMode.FORM &&
+                                    !curveNudgeActive,
+                                showFullTrail = showFullFlightTrail || touchUpActive || curveNudgeActive,
+                                cameraMotions = if (curveNudgeActive) emptyList() else workbench.flightCameraMotions,
+                                personMask = activePersonMask,
                                 keyframeMarkers = markers,
+                                curveHandles = if (curveNudgeActive) workbench.flightCurveHandles else emptyList(),
+                                activeHandleId = activeHandleId,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
 
-                        if (touchUpActive) {
+                        if (curveNudgeActive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(Unit) {
+                                        detectDragGestures(
+                                            onDragStart = { startOffset ->
+                                                if (size.width <= 0 || size.height <= 0) return@detectDragGestures
+                                                val nx = (startOffset.x / size.width.toFloat()).toDouble()
+                                                val ny = (startOffset.y / size.height.toFloat()).toDouble()
+                                                val nearest = workbench.flightCurveHandles.minByOrNull { h ->
+                                                    hypot(h.x - nx, h.y - ny)
+                                                }
+                                                if (nearest != null && hypot(nearest.x - nx, nearest.y - ny) <= 0.14) {
+                                                    activeHandleId = nearest.id
+                                                } else {
+                                                    activeHandleId = null
+                                                }
+                                            },
+                                            onDrag = { change, _ ->
+                                                val targetId = activeHandleId ?: return@detectDragGestures
+                                                if (size.width <= 0 || size.height <= 0) return@detectDragGestures
+                                                change.consume()
+                                                val nx = (change.position.x / size.width.toFloat())
+                                                    .toDouble()
+                                                    .coerceIn(0.0, 1.0)
+                                                val ny = (change.position.y / size.height.toFloat())
+                                                    .toDouble()
+                                                    .coerceIn(0.0, 1.0)
+                                                workbench.flightCurveHandles = workbench.flightCurveHandles.map { h ->
+                                                    if (h.id == targetId) h.copy(x = nx, y = ny) else h
+                                                }
+                                            },
+                                            onDragEnd = { activeHandleId = null },
+                                            onDragCancel = { activeHandleId = null },
+                                        )
+                                    },
+                            )
+                        } else if (touchUpActive) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -623,6 +746,48 @@ fun PostureAnalysisScreen(
                 }
             }
 
+            if (curveNudgeActive && playableVideoPath != null) {
+                CurveNudgeControlBar(
+                    onReset = {
+                        workbench.flightCurveHandles = FlightCurveEditor.extractHandles(workbench.flightPoints)
+                    },
+                    onApply = {
+                        scope.launch {
+                            val releaseIdx = workbench.phaseFrameIndices["release"]
+                            val releaseMs = releaseIdx?.takeIf { it in analysis.frames.indices }
+                                ?.let { startMs + analysis.frames[it].timestampMs }
+                            val output = container.flightTrackerEngine.buildFromCurveHandles(
+                                handles = workbench.flightCurveHandles,
+                                throwType = workbench.throwType,
+                                isLeftHanded = workbench.isLeftHanded,
+                                releaseTimestampMs = releaseMs,
+                                disc = currentDiscSnapshot,
+                                existingCameraMotions = workbench.flightCameraMotions,
+                                existingThrowerMasks = workbench.flightThrowerMasks,
+                            )
+                            controller.applyFlightTracking(
+                                points = output.points,
+                                summary = output.summary,
+                                cues = output.cues,
+                                quality = output.quality,
+                                isManualTouchUp = true,
+                                backendName = output.backendName,
+                                cameraMotions = output.cameraMotions,
+                                throwerMasks = output.throwerMasks,
+                            )
+                            curveNudgeActive = false
+                            activeHandleId = null
+                            overlayMode = OverlayMode.BOTH
+                            snackbarHostState.showSnackbar("Flight curve updated")
+                        }
+                    },
+                    onCancel = {
+                        curveNudgeActive = false
+                        activeHandleId = null
+                    },
+                )
+            }
+
             if (touchUpActive && playableVideoPath != null) {
                 TouchUpControlBar(
                     seedCount = workbench.flightTouchUpSeeds.size,
@@ -651,6 +816,7 @@ fun PostureAnalysisScreen(
                                 cues = output.cues,
                                 quality = output.quality,
                                 isManualTouchUp = true,
+                                backendName = output.backendName,
                             )
                             touchUpActive = false
                             overlayMode = OverlayMode.BOTH
@@ -661,7 +827,7 @@ fun PostureAnalysisScreen(
                 )
             }
 
-            if (hasFlightTrack && !touchUpActive) {
+            if (hasFlightTrack && !touchUpActive && !curveNudgeActive) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -690,6 +856,13 @@ fun PostureAnalysisScreen(
                             onClick = { showFullFlightTrail = !showFullFlightTrail },
                             label = { Text("Full arc", style = MaterialTheme.typography.labelSmall) },
                         )
+                        if (workbench.flightThrowerMasks.isNotEmpty()) {
+                            FilterChip(
+                                selected = behindThrowerEnabled,
+                                onClick = { behindThrowerEnabled = !behindThrowerEnabled },
+                                label = { Text("Mask", style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
                     }
                 }
             }
@@ -788,6 +961,7 @@ fun PostureAnalysisScreen(
                 cues = workbench.flightCues,
                 quality = workbench.flightQuality,
                 isManualTouchUp = workbench.flightIsManualTouchUp,
+                backendName = workbench.flightBackendName,
                 isTracking = isTrackingFlight,
                 progress = flightProgress,
                 canTrackVideo = playableVideoPath != null,
@@ -797,14 +971,26 @@ fun PostureAnalysisScreen(
                     flightTrackingJob?.cancel()
                     isTrackingFlight = false
                 },
+                onStartCurveNudge = {
+                    player?.pause()
+                    touchUpActive = false
+                    workbench.flightCurveHandles = FlightCurveEditor.extractHandles(workbench.flightPoints)
+                    activeHandleId = null
+                    curveNudgeActive = workbench.flightCurveHandles.size >= 2
+                    overlayMode = OverlayMode.BOTH
+                },
                 onStartTouchUp = {
                     player?.pause()
+                    curveNudgeActive = false
                     val releaseIdx = workbench.phaseFrameIndices["release"]
                     if (releaseIdx != null) seekToFrame(releaseIdx)
                     touchUpActive = true
                     overlayMode = OverlayMode.BOTH
                 },
+                onExportTrainingLabel = { exportTrainingLabel() },
                 onClearFlight = {
+                    curveNudgeActive = false
+                    touchUpActive = false
                     controller.clearFlightTracking()
                     overlayMode = OverlayMode.FORM
                 },
@@ -1573,6 +1759,59 @@ private enum class OverlayMode(val label: String) {
 }
 
 @Composable
+private fun CurveNudgeControlBar(
+    onReset: () -> Unit,
+    onApply: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Default.Gesture,
+                    contentDescription = null,
+                    tint = AppColors.Accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    "Drag any of the 5 handles to shape the curve",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onReset,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Reset")
+                }
+                Button(
+                    onClick = onApply,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Apply curve")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TouchUpControlBar(
     seedCount: Int,
     onUndo: () -> Unit,
@@ -1634,13 +1873,16 @@ private fun FlightTrackingCard(
     cues: List<FormSuggestion>,
     quality: DetectionQualityReport?,
     isManualTouchUp: Boolean,
+    backendName: String?,
     isTracking: Boolean,
     progress: Float,
     canTrackVideo: Boolean,
     knownArticleIds: Set<String>,
     onTrackFlight: () -> Unit,
     onCancelTracking: () -> Unit,
+    onStartCurveNudge: () -> Unit,
     onStartTouchUp: () -> Unit,
+    onExportTrainingLabel: () -> Unit,
     onClearFlight: () -> Unit,
     onOpenArticle: (String) -> Unit,
 ) {
@@ -1719,7 +1961,7 @@ private fun FlightTrackingCard(
                 FlightMetricTile(
                     label = "Flight curve",
                     value = summary.flightCurve ?: "Too short",
-                    caption = if (isManualTouchUp) "Manual spline" else "Observed 2-D",
+                    caption = if (isManualTouchUp) "Refined spline" else "Observed 2-D",
                     modifier = Modifier.weight(1f),
                 )
                 val hangValue = summary.hangTimeSeconds?.let { sec ->
@@ -1740,6 +1982,14 @@ private fun FlightTrackingCard(
                     value = summary.apparentLaunchBand ?: "—",
                     caption = launchCaption,
                     modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (!backendName.isNullOrBlank()) {
+                Text(
+                    "Tracker: $backendName · 100% offline",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -1771,11 +2021,19 @@ private fun FlightTrackingCard(
                             qualityMessageFor(quality),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        TextButton(
-                            onClick = onStartTouchUp,
-                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                        ) {
-                            Text("Refine with 1-tap keyframes")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = onStartCurveNudge,
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                            ) {
+                                Text("Nudge 5 handles")
+                            }
+                            TextButton(
+                                onClick = onStartTouchUp,
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                            ) {
+                                Text("Tap keyframes")
+                            }
                         }
                     }
                 }
@@ -1819,25 +2077,25 @@ private fun FlightTrackingCard(
             if (canTrackVideo) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     OutlinedButton(
-                        onClick = onTrackFlight,
+                        onClick = onStartCurveNudge,
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     ) {
                         Icon(
-                            Icons.Default.Refresh,
+                            Icons.Default.Gesture,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Re-track", style = MaterialTheme.typography.labelMedium)
+                        Text("Nudge", style = MaterialTheme.typography.labelMedium)
                     }
                     OutlinedButton(
                         onClick = onStartTouchUp,
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
                     ) {
                         Icon(
                             Icons.Default.TouchApp,
@@ -1845,7 +2103,14 @@ private fun FlightTrackingCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Touch up", style = MaterialTheme.typography.labelMedium)
+                        Text("Keyframes", style = MaterialTheme.typography.labelMedium)
+                    }
+                    IconButton(onClick = onTrackFlight) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "Re-track flight",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     IconButton(onClick = onClearFlight) {
                         Icon(
@@ -1854,6 +2119,21 @@ private fun FlightTrackingCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                TextButton(
+                    onClick = onExportTrainingLabel,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Export WASB training label (.json)",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         }

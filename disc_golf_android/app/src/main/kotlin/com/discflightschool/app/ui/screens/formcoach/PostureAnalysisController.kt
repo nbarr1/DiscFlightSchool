@@ -231,12 +231,18 @@ class PostureAnalysisController(
         cues: List<FormSuggestion>,
         quality: DetectionQualityReport,
         isManualTouchUp: Boolean,
+        backendName: String? = workbench.flightBackendName,
+        cameraMotions: List<com.discflightschool.core.detection.CameraMotionFrame> = workbench.flightCameraMotions,
+        throwerMasks: List<com.discflightschool.app.pose.TimestampedPersonMask> = workbench.flightThrowerMasks,
     ) {
         workbench.flightPoints = points
         workbench.flightSummary = summary.takeIf { points.isNotEmpty() }
         workbench.flightCues = cues
         workbench.flightQuality = quality
         workbench.flightIsManualTouchUp = isManualTouchUp
+        workbench.flightBackendName = backendName
+        workbench.flightCameraMotions = cameraMotions
+        workbench.flightThrowerMasks = throwerMasks
         refreshFormFlightInsights()
         persistFlightToSession()
     }
