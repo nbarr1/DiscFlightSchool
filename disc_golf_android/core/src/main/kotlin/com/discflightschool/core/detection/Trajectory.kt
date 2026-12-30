@@ -627,9 +627,14 @@ object Trajectory {
     }
 
     /**
-     * Fill occlusion gaps up to [maxGap] frames using a smooth Catmull-Rom cubic
-     * spline through surrounding confirmed detections (preserving curve apex
-     * and turn/fade curvature instead of drawing flat straight-line chords).
+     * Fill occlusion gaps up to [maxGap] frames using time-aware **Cubic Hermite**
+     * interpolation driven by the measured entry/exit velocities (`m1`, `m2`) of
+     * surrounding confirmed detections.
+     *
+     * Unlike uniform Catmull-Rom (which assumes equal spacing and flattens arcs
+     * across wide multi-frame gaps), time-scaled Cubic Hermite preserves true
+     * $C^1$ velocity continuity and accurately reconstructs the parabolic apex
+     * when a disc disappears behind a tree for 10+ frames.
      */
     fun interpolateDetectionsSpline(
         detections: List<DiscDetection>,
@@ -647,18 +652,39 @@ object Trajectory {
 
             val gap = p2.frameIndex - p1.frameIndex
             if (gap in 2..maxGap) {
-                val p0 = if (i > 0) sorted[i - 1] else p1.copy(
-                    x = 2.0 * p1.x - p2.x,
-                    y = 2.0 * p1.y - p2.y,
-                )
-                val p3 = if (i + 2 < sorted.size) sorted[i + 2] else p2.copy(
-                    x = 2.0 * p2.x - p1.x,
-                    y = 2.0 * p2.y - p1.y,
-                )
+                val gapD = gap.toDouble()
+                val chordVx = (p2.x - p1.x) / gapD
+                val chordVy = (p2.y - p1.y) / gapD
+
+                // Entry velocity m1 from up to 2 preceding confirmed points.
+                val (m1x, m1y) = if (i > 0) {
+                    val prev = sorted[max(0, i - 2)]
+                    val dt = (p1.frameIndex - prev.frameIndex).coerceAtLeast(1).toDouble()
+                    ((p1.x - prev.x) / dt) to ((p1.y - prev.y) / dt)
+                } else {
+                    chordVx to chordVy
+                }
+
+                // Exit velocity m2 from up to 2 following confirmed points.
+                val (m2x, m2y) = if (i + 2 < sorted.size) {
+                    val next = sorted[min(sorted.lastIndex, i + 3)]
+                    val dt = (next.frameIndex - p2.frameIndex).coerceAtLeast(1).toDouble()
+                    ((next.x - p2.x) / dt) to ((next.y - p2.y) / dt)
+                } else {
+                    chordVx to chordVy
+                }
+
+                // Bound tangents to avoid extreme overshoot if an endpoint is slightly noisy.
+                val maxTangent = 0.45
+                val t1x = (m1x * gapD).coerceIn(-maxTangent, maxTangent)
+                val t1y = (m1y * gapD).coerceIn(-maxTangent, maxTangent)
+                val t2x = (m2x * gapD).coerceIn(-maxTangent, maxTangent)
+                val t2y = (m2y * gapD).coerceIn(-maxTangent, maxTangent)
+
                 for (f in 1 until gap) {
-                    val t = f.toDouble() / gap.toDouble()
-                    val sx = catmullRom1D(p0.x, p1.x, p2.x, p3.x, t).coerceIn(0.0, 1.0)
-                    val sy = catmullRom1D(p0.y, p1.y, p2.y, p3.y, t).coerceIn(0.0, 1.0)
+                    val t = f.toDouble() / gapD
+                    val sx = cubicHermite1D(p1.x, t1x, p2.x, t2x, t).coerceIn(0.0, 1.0)
+                    val sy = cubicHermite1D(p1.y, t1y, p2.y, t2y, t).coerceIn(0.0, 1.0)
                     result += DiscDetection(
                         frameIndex = p1.frameIndex + f,
                         x = sx,
@@ -675,15 +701,14 @@ object Trajectory {
         return result
     }
 
-    private fun catmullRom1D(p0: Double, p1: Double, p2: Double, p3: Double, t: Double): Double {
+    private fun cubicHermite1D(p1: Double, m1: Double, p2: Double, m2: Double, t: Double): Double {
         val t2 = t * t
         val t3 = t2 * t
-        return 0.5 * (
-            (2.0 * p1) +
-                (-p0 + p2) * t +
-                (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
-                (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
-            )
+        val h00 = 2.0 * t3 - 3.0 * t2 + 1.0
+        val h10 = t3 - 2.0 * t2 + t
+        val h01 = -2.0 * t3 + 3.0 * t2
+        val h11 = t3 - t2
+        return h00 * p1 + h10 * m1 + h01 * p2 + h11 * m2
     }
 
     /**
