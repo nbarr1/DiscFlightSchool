@@ -134,8 +134,8 @@ class FlightMetricsAnalyzerTest {
         assertEquals(FlightCurves.S_CURVE, sCurve.summary.flightCurve)
 
         val overstable = DiscSnapshot(
-            name = "Destroyer",
             brand = "Innova",
+            mold = "Destroyer",
             category = DiscCategories.DISTANCE_DRIVER,
             speed = 12.0,
             glide = 5.0,

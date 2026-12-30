@@ -293,7 +293,7 @@ object FlightMetricsAnalyzer {
             FlightCurves.HYZER_ARC -> {
                 if (disc != null && disc.speed >= 10.0 && hang != null && !summary.hangTimeTruncated && hang < 2.8) {
                     cues += FormSuggestion(
-                        text = "${disc.name} (speed ${formatCompact(disc.speed)}) faded early in ${format1(hang)}s. Try a slower fairway or neutral midrange to test whether arm speed matches the rim.",
+                        text = "${disc.displayName} (speed ${formatCompact(disc.speed)}) faded early in ${format1(hang)}s. Try a slower fairway or neutral midrange to test whether arm speed matches the rim.",
                         kbArticleId = "flight_tip_1",
                     )
                 } else {
